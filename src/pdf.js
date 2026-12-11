@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf';
 import { formatDate } from './utils.js';
 import { uploadCalcSheet } from './db.js';
-import { currentOutputs } from './results.js';
+import { currentOutputs, linkProblems, withResultsCache } from './results.js';
+import { daProblemRows } from './modules/shearWallDaStatus.js';
 import { richRuns } from './richText.js';
 
 export async function exportItemPdf(project, item, mod, { saveToStorage = true, items = [] } = {}) {
@@ -161,8 +162,14 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
   }
 
   // Same results the form shows: regenerated from the definition when the module opts in
-  const outputs = (mod.regenerateResults ? currentOutputs(mod, item, items) : item.outputs) || {};
+  // (one results cache for both: a linked Diaphragm Analysis is recalculated once)
+  const { outputs, problems } = withResultsCache(() => ({
+    outputs: (mod.regenerateResults ? currentOutputs(mod, item, items) : item.outputs) || {},
+    // Linked loads not current when printed (user 2026-12-10: Shear Wall Design ← Diaphragm Analysis) — first section, red
+    problems: linkProblems(mod, item, items) }));
   const sections = mod.pdfSections ? mod.pdfSections(item.inputs || {}, outputs) : [];
+  if (problems.length) sections.unshift({ title: 'Line loads from Diaphragm Analysis — not current when printed',
+    rows: daProblemRows(problems).map(([a, b]) => [a, { t: b, color: [200, 40, 40] }]) });
   for (const section of sections) {
     // a section that needs the other orientation (landscape elevations) always starts a new page in it
     const want = section.landscape ? 'landscape' : 'portrait';

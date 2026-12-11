@@ -532,11 +532,13 @@ function supportMark(v, d, g, col) {
     if (g.axis === 'x') {
       const x = v.sx(g.at), ya = v.sy(b), yb = v.sy(a);
       grp.appendChild(svg('line', { x1: x, y1: ya, x2: x, y2: yb, stroke: col, 'stroke-width': 3.5, 'stroke-opacity': 0.7 }));
-      for (const y of [ya + 10, (ya + yb) / 2, yb - 10]) grp.appendChild(svg('path', { d: `M${x},${y} l-7,-5 l0,10 z`, fill: col, 'fill-opacity': 0.8 }));
+      // apex along the support line, toward +Y (user 2026-12-10; screen y points down)
+      for (const y of [ya + 10, (ya + yb) / 2, yb - 10]) grp.appendChild(svg('path', { 'data-supporttri': '+y', d: `M${x},${y - 6} l-5,10 l10,0 z`, fill: col, 'fill-opacity': 0.8 }));
     } else {
       const y = v.sy(g.at), xa = v.sx(a), xb = v.sx(b);
       grp.appendChild(svg('line', { x1: xa, y1: y, x2: xb, y2: y, stroke: col, 'stroke-width': 3.5, 'stroke-opacity': 0.7 }));
-      for (const x of [xa + 10, (xa + xb) / 2, xb - 10]) grp.appendChild(svg('path', { d: `M${x},${y} l-5,7 l10,0 z`, fill: col, 'fill-opacity': 0.8 }));
+      // apex along the support line, toward +X (user 2026-12-10)
+      for (const x of [xa + 10, (xa + xb) / 2, xb - 10]) grp.appendChild(svg('path', { 'data-supporttri': '+x', d: `M${x + 6},${y} l-10,-5 l0,10 z`, fill: col, 'fill-opacity': 0.8 }));
     }
   }
   return grp;
@@ -769,6 +771,15 @@ export function drawPlan(plan, state, errors, opts = {}) {
   lg.appendChild(text(92, 27, 'Load along ' + dir, { fill: C.load, 'font-weight': 700, 'font-size': 12 }));
   lg.appendChild(text(92, 44, plan.diaphragms.filter(x => x.dir === dir).length + ' diaphragm(s), ' + plan.tds.filter(x => x.dir === dir).length + ' TD(s)', { fill: C.load, 'font-size': 10 }));
   root.appendChild(lg);
+  // does not close (user 2026-12-10): a big red sign under the load legend — the analysis fails (checks / plan errors)
+  if (opts.notClosed && opts.notClosed.count) {
+    const nc = svg('g', { transform: `translate(${v.W - 150},78)`, 'data-notclosed': '1' },
+      svg('rect', { x: 0, y: 0, width: 140, height: 44, rx: 6, fill: '#fef2f2', stroke: C.err, 'stroke-width': 2 }));
+    nc.appendChild(text(70, 19, '⚠ ' + opts.notClosed.title, { fill: C.err, 'font-weight': 700, 'font-size': 13 }));
+    nc.appendChild(text(70, 35, opts.notClosed.count + ' failing — see the Checks tab', { fill: C.err, 'font-size': 10 }));
+    nc.appendChild(svg('title', null, opts.notClosed.tip || ''));
+    root.appendChild(nc);
+  }
   // the load the span beams carry, w(s) in plf, for every load mode (Plan tab: opts.loadCases = the analysis cases)
   const lcs = (opts.loadCases || []).filter(c => c.dir === dir);
   if (lcs.length) {
@@ -878,7 +889,7 @@ function drawEdgePreview(overlay, plan, v, d, s) {
 
 // The editor: direction switch, toolbar, drawing, panel. refresh(inputsChanged) redraws (recalculates when true).
 // loadCases / q (optional): the analysis cases, for the w(s) load strip.
-export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, refresh, wallsLinked = false, loadCases = null, q = null }) {
+export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, refresh, wallsLinked = false, loadCases = null, q = null, notClosed = null }) {
   if (wallsLinked && state.tool === 'wall') state.tool = 'select';
   const page = pageOf(state), pageTools = PAGES.find(p => p[0] === page)[2];
   if (state.tool !== 'select' && !pageTools.includes(state.tool)) { state.tool = 'select'; state.pending = []; }
@@ -914,6 +925,7 @@ export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, r
 
   let edgeDrag = null; // { kind, id, edge, at }
   const { svg: drawing, group, overlay, view } = drawPlan(plan, state, errors, {
+    notClosed,
     onPick: state.tool === 'select' ? (kind, id, part) => { state.sel = part ? { kind, id, part } : { kind, id }; if (PAGE_OF[kind]) state.page = PAGE_OF[kind]; if (kind === 'diaphragm' || kind === 'td') state.dgTab = kind; refresh(false); } : null,
     onEdgeDown: state.tool === 'select' ? (kind, id, edge, part) => { edgeDrag = { kind, id, edge, part, at: null }; } : null,
     loadCases, q, outline: inputs.outline,

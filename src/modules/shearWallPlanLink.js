@@ -176,3 +176,47 @@ export function moveLineStart(line, newOrigin) {
   }
   line.planOrigin = String(r4(nu));
 }
+
+// === New line from a plan grid (user 2026-12-10) ===
+// The grids a new line of SWD direction `dir` can sit on: the adopted copy (grid link) or, before adoption, the grids
+// of the linked DA items (default source). Only grids across the direction's load (a line of a load along y sits on a
+// grid at constant x, as Diaphragm Analysis places it), not reference grids, not a grid a line of this direction already
+// uses. The axis comes from a line of this direction that is already on a grid, else from the direction's name.
+const guessLoadDir = name => {
+  const n = String(name || '').toUpperCase().replace(/\s/g, '');
+  if (/E-?W|W-?E|^X$/.test(n)) return 'x';
+  if (/N-?S|S-?N|^Y$/.test(n)) return 'y';
+  return '';
+};
+const natural = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+export function gridChoicesForDir(inputs, dir, sources) {
+  const on = planLinkOn(inputs);
+  const src = on ? null : (sourcesWithPlan(sources).find(s => s.id === defaultSourceId(inputs, sources)) || null);
+  const grids = on ? inputs.planLink.grids : src ? src.planGrids : [];
+  if (!grids || !grids.length || !dir) return { axis: null, grids: [], total: 0 };
+  let axis = null;
+  if (on) for (const l of dir.lines || []) { const L = inputs.planLink.lines[l.id]; if (L && L.axis) { axis = L.axis; break; } }
+  if (!axis) for (const s of sourcesWithPlan(sources)) { const pl = (s.planLines || []).find(p => p.dirId === dir.id && p.axis); if (pl) { axis = pl.axis; break; } }
+  if (!axis) { const g = guessLoadDir(dir.name); axis = g === 'y' ? 'x' : g === 'x' ? 'y' : null; }
+  const used = new Set((dir.lines || []).map(l => String(l.name || '').trim().toLowerCase()));
+  const across = grids.filter(g => g.name && !g.ref && Number.isFinite(g.at) && (!axis || g.axis === axis));
+  const list = across.filter(g => !used.has(String(g.name).trim().toLowerCase()))
+    .map(g => ({ name: g.name, axis: g.axis, at: g.at, from: Number.isFinite(g.from) ? g.from : null, to: Number.isFinite(g.to) ? g.to : null }))
+    .sort(natural);
+  return { axis, grids: list, total: across.length }; // total: grids across this direction (used or not)
+}
+
+// Fill a new line from a grid: its name (Diaphragm Analysis matches lines to grids by name), its length = the grid's
+// extent when it has one; with the grid link adopted also its start on the plan (the grid's start) and its grid entry
+// (the diaphragm stretches come with the next "Update from linked items").
+export function lineFromGrid(inputs, line, grid) {
+  line.name = grid.name;
+  const lo = Number.isFinite(grid.from) && Number.isFinite(grid.to) ? Math.min(grid.from, grid.to) : null;
+  const hi = Number.isFinite(grid.from) && Number.isFinite(grid.to) ? Math.max(grid.from, grid.to) : null;
+  if (lo !== null && hi - lo > 1e-6) line.totalLength = r4(hi - lo);
+  if (planLinkOn(inputs)) {
+    if (lo !== null) line.planOrigin = String(r4(lo));
+    inputs.planLink.lines[line.id] = { grid: grid.name, axis: grid.axis, at: r4(grid.at) };
+  }
+  return line;
+}

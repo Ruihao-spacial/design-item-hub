@@ -20,6 +20,21 @@ import { tdFields, members, netChecks, CLOSURE_REL, CLOSURE_LB } from './tdNet.j
 import { closeCase } from './tdClosure.js';
 import { cantileverLimits, CANTILEVER_LIMITS_VERIFY } from './tdLimits.js';
 import { sharedGrids, gridShareDiff, applyGridShare, localOnlyGrids } from './tdGridShare.js';
+import { reverseRefId } from '../linkResolve.js';
+
+// Something does not close (user 2026-12-10): failed analysis checks (open member runs, unbalanced line forces …) or plan
+// errors (nothing is analysed) → { title, count, tip } for the red sign in the tab row and on the plan; null when it passes
+export function notClosedOf(results) {
+  const errs = ((results && results.errors) || []).map(e => e.msg);
+  const checks = ((results && results.checks) || []).filter(c => !c.ok && !c.warn).map(c => c.msg);
+  if (!errs.length && !checks.length) return null;
+  const list = [...errs, ...checks];
+  return { title: errs.length ? 'Plan errors' : 'Does not close', count: list.length,
+    tip: list.slice(0, 8).map(m => '✗ ' + m).join('\n') + (list.length > 8 ? '\n… ' + (list.length - 8) + ' more' : '') };
+}
+
+// The DA → SWD wall link is set in SWD (user 2026-12-10): the SWD item that ticks this DA item
+const SWD_REVERSE = { type: 'shear_wall_design', key: 'diaphragmSources' };
 
 export const CALC_VERSION = 'td-v19'; // v19 (2026-11-10, user, ELF review): walls above at the diaphragm level × max(Ω₀, 1.25) — the 25 % is never combined with Ω₀ (ASCE 7-22 §12.3.3.5 exception; it was Ω₀ × 1.25); warnings when the linked ELF's 25 % box differs from the +25 % tick, and when the linked ELF and Shear Wall Design use different Seismic Base Shear items. // v18 (2026-11-10, user): every load case is analysed in both senses (+ and −) by a full second run (results.senses; checks the reversed run fails are added, caseId '<id>:rev'); the line forces sent to Shear Wall Design are those of the entered sense, unchanged. // v17 (2026-11-09, open item 5): offset lines with SWD shares settle — the force from above on a group line uses this level's line force as given (it was clamped to ≥ 0, so a negative one fed back and the rounds swung); a wall whose auto nailing alternates (A → B → A) is held at the heavier in the SWD copy (warning swd-group-nailing); up to 8 rounds. // v16 (2026-11-09, open item 6-A): opt-in per line of walls above "each wall into the diaphragm under it" (aboveCollectors[line].own) — no collector along the grid, a wall split by length over the diaphragms under it; absent = full depth as before. // v15 (2026-11-09, open item 0-A): offset line with SWD deflection distribution — equal δ only when every wall has a deflection (else that round split by capacity, warning swd-group-defl, kept across E / W); a wall without a deflection took the whole line. // v14 (2026-11-09, user test 26998): a wall line bridged across a gap inside the outline counts the walls (and walls above) standing on the bridged stretch in its member — the TD strut load counted them, the member did not (line 2 over OP1: −816 lb open). // v13 (2026-11-06, user test 26998): a TD's strut load P includes the share of a wall of its load line that runs past the TD edge into the TD (it was left out: the member did not close). // v12 (2026-11-05, user, project 26997): walls of the story above (SWD level above): those that end at this floor are concentrated loads into the diaphragms spanning across their grid (shared by depth) and a source on their grid's member (distributor); walls that continue add a drag on their own line; bounded grids, shared grids, grid link with SWD; no line-length check. // v11 (2026-11-04, user): TD overhangs picked by grid, one per support (both ends allowed); any number of TD load lines anywhere from tip to tip — between the supports, on a support (straight into it), on an overhang (superposed engine runs: span / cantilever / mirrored cantilever); Auto load lines on the overhangs; a TD past a support without an overhang there is an error; a case with open member runs FAILS and is held from SWD. // v10 (2026-11-03, user test 26999): TD load lines Auto count only walls of the load direction whose line reaches the TD edge; strut TD loaded from both edges; any number of load lines on a simple-span TD (superposed single-load engine runs); closure solver keeps equilibrium, a case out of balance FAILS and is held from SWD; checks: opposite / double seismic loads, grid off the plan, wall inside a span taking nothing, offset line without a strut, TD past its supports. // v9 (2026-11-03): general closure solver (offset lines, wall lines, collectors into a diaphragm G7 with its basic field recomputed G9, TD reaction split G2), Gauss–Newton to exact closure; a group takes only its parts of a grid (G8); no opening warning at a notch. // v8 (2026-11-02): chord cut in an opening = section M/H by default; opening-edge member zero at the band's zero-shear point when its shear changes sign; opening-collector warning (opening study). // v7 (2026-11-02): diaphragm pieces; outside TD shear averaged where a wall ends inside a segment (G5); an edge carrying on past the TD is closed on its line (G6); chord cut inside an opening: consistent Vierendeel / section setting (G4). // v6: offset wall lines, line forces iterated to closure (Phase 7). // v5: TD and net fields, net-field members (Phase 6). // v2: TD geometry in the skill frame (results.tds); v3: basic shear, line forces, wall shares (Phase 4); v4: derived TD inputs + TD engine runs (Phase 5)
 const f2 = v => (Number.isFinite(v) ? v.toFixed(2) : '—');
@@ -491,8 +506,10 @@ export const diaphragmAnalysis = {
         // ELF v2 (user 2026-11-10): its options (25 % alignment check) and its Seismic Base Shear item (base-shear match,
         // read from the ELF definition — results never hold item ids)
         options: outputs.options || null, baseShearSource: (item && item.inputs && item.inputs.refs && item.inputs.refs.baseShearSource) || null }) },
-    // walls of every level from Shear Wall Design (its definition, read-only; it never resolves back to here)
-    { key: 'wallSource', label: 'Shear Wall Design', sourceType: 'shear_wall_design', from: 'inputs',
+    // walls of every level from Shear Wall Design (its definition, read-only; it never resolves back to here).
+    // Linked once, in SWD (user 2026-12-10): the SWD item that ticked this one (linkResolve.js); a link stored here only
+    // (items before 2026-12) still works
+    { key: 'wallSource', label: 'Shear Wall Design', sourceType: 'shear_wall_design', from: 'inputs', reverse: SWD_REVERSE,
       extract: (inputs) => swdExtract(inputs) },
     // shared grid lines (user 2026-11-05): the grids of the DA item that owns them (its definition, read-only)
     { key: 'gridSource', label: 'Diaphragm Analysis (shared grids)', sourceType: 'diaphragm_analysis', from: 'inputs',
@@ -532,6 +549,13 @@ export const diaphragmAnalysis = {
 
   calc(inputs, refs) { return calcAll(inputs, refs || {}); },
 
+  // Project list badge (user 2026-12-10): plan errors or a failed check → { text, tip }; null when it passes
+  failingSummary(outputs) {
+    const nc = notClosedOf(outputs);
+    return nc ? { text: nc.title, tip: nc.tip + '\nLinked Shear Wall Design items keep their old loads until it passes.' } : null;
+  },
+
+
   renderForm(container, existingInputs, onSave, projectItems, onInputChange, hooks) {
     const inputs = existingInputs && existingInputs.grids ? normalizeInputs(existingInputs) : defaultInputs();
     if (!inputs.refs) inputs.refs = {};
@@ -550,8 +574,10 @@ export const diaphragmAnalysis = {
     const daItems = (projectItems || []).filter(it => (it.type === 'diaphragm_analysis' || it.type === 'transfer_diaphragm') && !it.archived);
     // The linked SWD definition, read from the project's items (same as the wallSource ref; walls / lines / levels
     // only, fields every SWD schema has). Not via results.js: that would import the registry into this module.
+    // Linked once, in SWD (user 2026-12-10): wallLinkOf() = the SWD item that ticks this one (linkResolve.js)
+    const wallLinkOf = () => reverseRefId((hooks && hooks.itemId) || null, inputs.refs.wallSource, projectItems, SWD_REVERSE);
     const linkedRefs = () => {
-      const it = swdItems.find(x => x.id === inputs.refs.wallSource);
+      const it = swdItems.find(x => x.id === wallLinkOf().id);
       const out = it && it.inputs ? { wallSource: swdExtract(it.inputs) } : {};
       const own = daItems.find(x => x.id === inputs.refs.gridSource);
       if (own && own.inputs) out.gridSource = { grids: sharedGrids(own.inputs) };
@@ -594,6 +620,12 @@ export const diaphragmAnalysis = {
       tabBar.appendChild(tab('tds', 'TDs'));
       tabBar.appendChild(tab('checks', 'Checks', results.status === 'fail'));
       if (inputs.verification) tabBar.appendChild(tab('verification', 'Verification ' + (inputs.verification.id || '')));
+      // does not close (user 2026-12-10): a big red sign at the right end of the tab row (opens the Checks tab)
+      const nc = notClosedOf(results);
+      if (nc) tabBar.appendChild(el('button', { type: 'button', 'data-notclosed': '1', title: nc.tip + '\n(click: Checks tab)',
+        style: { marginLeft: 'auto', alignSelf: 'center', background: '#fef2f2', color: 'var(--fail)', border: '2px solid var(--fail)', borderRadius: '6px',
+          fontWeight: 700, fontSize: '0.9rem', padding: '3px 10px', cursor: 'pointer', marginBottom: '2px' },
+        onClick() { active = 'checks'; renderAll(); } }, '⚠ ' + nc.title + ' (' + nc.count + ')'));
       container.appendChild(tabBar);
 
       const body = el('div');
@@ -615,7 +647,12 @@ export const diaphragmAnalysis = {
           el('textarea', { className: 'form-input', rows: 3, placeholder: 'Design notes, assumptions, etc.', value: inputs.notes || '', style: { resize: 'vertical' },
             onInput(e) { inputs.notes = e.target.value; if (onInputChange) onInputChange(); } })),
         el('div', { style: { display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.5rem' } },
-          el('button', { className: 'btn btn-primary', type: 'button', onClick() { onSave(inputs); } }, 'Calculate & Save'))));
+          el('button', { className: 'btn btn-primary', type: 'button', onClick() {
+            // keep the SWD item that links this one (rule 1 of linkResolve.js: a Duplicate of it does not take over)
+            const wl = wallLinkOf();
+            if (wl.how === 'linked') inputs.refs.wallSource = wl.id;
+            onSave(inputs);
+          } }, 'Calculate & Save'))));
       if (typeof window !== 'undefined' && window.scrollTo) try { window.scrollTo(0, scrollY); } catch { /* stand-in DOM */ }
     }
 
@@ -668,10 +705,14 @@ export const diaphragmAnalysis = {
       if (noE) return sec;
       // Seismic force levels (display factors on the Analysis tab; the analysis and the SWD line forces stay at 1.0E)
       const lvName = inputs.level.name;
-      const elfRow = (table, key) => { const t = linkedItem && linkedItem.outputs && linkedItem.outputs[table]; const r = t && t.find(x => sameName(x.level, lvName)); return r ? Number(r[key]) : NaN; };
+      // the ELF item's results as they are now (form hook), its stored results otherwise
+      const elfOut = linkedItem ? (hooks && hooks.currentOutputsOf ? hooks.currentOutputsOf(linkedItem) : linkedItem.outputs) : null;
+      const elfRow = (table, key) => { const t = elfOut && elfOut[table]; const r = t && t.find(x => sameName(x.level, lvName)); return r ? Number(r[key]) : NaN; };
       const fxNum = Number(inputs.level.fx);
-      const hint = (val, what) => (Number.isFinite(val) && fxNum > 0 ? el('span', { style: { fontSize: '0.75rem', color: 'var(--ink-tertiary)' } },
-        ' ELF: ' + what + ' = ' + val + ' k → ' + (val / fxNum).toFixed(3) + ' ', el('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick() { setFactor(what === 'F_px' ? 'diaphragmFactor' : 'collectorFactor', (val / fxNum).toFixed(3)); } }, 'use')) : null);
+      // key = the factor this suggestion fills (fixed 2026-12-10: it tested what === 'F_px' while the label is 'F_px,des', so
+      // "use" on the diaphragm level wrote the collector factor)
+      const hint = (val, what, key) => (Number.isFinite(val) && fxNum > 0 ? el('span', { style: { fontSize: '0.75rem', color: 'var(--ink-tertiary)' } },
+        ' ELF: ' + what + ' = ' + val + ' k → ' + (val / fxNum).toFixed(3) + ' ', el('button', { type: 'button', className: 'btn btn-ghost btn-sm', 'data-usefactor': key, onClick() { setFactor(key, (val / fxNum).toFixed(3)); } }, 'use')) : null);
       const setFactor = (k, v) => { inputs.level[k] = v; refresh(true); };
       const factorInput = k => el('input', { type: 'number', step: 'any', min: 0, value: numOrBlank(inputs.level[k]), placeholder: '1.0', style: { width: '80px' }, onChange(e) { setFactor(k, e.target.value); } });
       sec.appendChild(el('div', { className: 'section-header', style: { marginTop: '1rem' } }, 'Seismic force levels (Analysis tab display)'));
@@ -679,9 +720,9 @@ export const diaphragmAnalysis = {
         'The analysis runs at 1.0E from F', el('sub', null, 'x'), ' (the line forces sent to Shear Wall Design stay there). The Analysis tab can show the same results scaled to the diaphragm design level (F', el('sub', null, 'px'), ', ASCE 7 §12.10.1.1) or to the collector level (Ω₀ / §12.10.2.1) — linear, so every force and unit shear scales by the factor. Blank = 1.0.'));
       sec.appendChild(el('div', { style: { display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'flex-end' } },
         el('div', { className: 'form-group' }, el('label', { className: 'form-label' }, 'Diaphragm level k', el('sub', null, 'D'), ' = F', el('sub', null, 'px'), ' / F', el('sub', null, 'x')),
-          el('div', null, factorInput('diaphragmFactor'), hint(Number.isFinite(elfRow('diaphragmTable', 'fpxDesignInc')) ? elfRow('diaphragmTable', 'fpxDesignInc') : elfRow('diaphragmTable', 'fpxDesign'), 'F_px,des'))),
+          el('div', null, factorInput('diaphragmFactor'), hint(Number.isFinite(elfRow('diaphragmTable', 'fpxDesignInc')) ? elfRow('diaphragmTable', 'fpxDesignInc') : elfRow('diaphragmTable', 'fpxDesign'), 'F_px,des', 'diaphragmFactor'))),
         el('div', { className: 'form-group' }, el('label', { className: 'form-label' }, 'Collector level k', el('sub', null, 'C'), ' = F', el('sub', null, 'collector'), ' / F', el('sub', null, 'x')),
-          el('div', null, factorInput('collectorFactor'), hint(elfRow('collectorTable', 'designForce'), 'F_collector')))));
+          el('div', null, factorInput('collectorFactor'), hint(elfRow('collectorTable', 'designForce'), 'F_collector', 'collectorFactor')))));
       // ρ (user 2026-11-10): the factors are complete — no separate redundancy factor is applied
       sec.appendChild(el('p', { 'data-rho-note': '1', style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', margin: '0.2rem 0 0', padding: '4px 8px', borderLeft: '3px solid var(--stale)' } },
         el('strong', null, 'Note — redundancy factor ρ: '), 'k', el('sub', null, 'D'), ' and k', el('sub', null, 'C'),
@@ -765,17 +806,21 @@ export const diaphragmAnalysis = {
       sec.appendChild(el('div', { className: 'section-header' }, 'Shear walls (from Shear Wall Design)'));
       if (!inputs.wallLink) inputs.wallLink = { dirMap: {}, origins: {} };
       const wl = inputs.wallLink;
-      const sel = el('select', { className: 'form-select', style: { maxWidth: '360px' }, onChange(e) {
-        if (e.target.value) inputs.refs.wallSource = e.target.value; else delete inputs.refs.wallSource;
-        refresh(true);
-      } }, el('option', { value: '' }, swdItems.length ? '— None (draw walls in the plan) —' : '— no Shear Wall Design item in this project —'),
-      ...swdItems.map(it => el('option', { value: it.id, selected: inputs.refs.wallSource === it.id }, it.custom_name || it.customName || it.label || 'Shear Wall Design')));
-      sec.appendChild(el('div', { className: 'form-group' }, el('label', { className: 'form-label' }, 'Link to Shear Wall Design (walls, wall types and distribution method; all levels)'), sel));
-      const swd = refs.wallSource;
-      if (!inputs.refs.wallSource) {
-        sec.appendChild(el('p', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', margin: 0 } }, 'Not linked: walls drawn with the Wall tool are used. Linked: the walls of this level come from Shear Wall Design (read-only here); its line names must match the grid names of this plan.'));
+      // Linked once, in SWD (user 2026-12-10): read-only here; a link stored here only (before 2026-12) keeps working
+      const link = wallLinkOf();
+      const nameOf = id => { const it = swdItems.find(x => x.id === id); return it ? (it.custom_name || it.customName || it.label || 'Shear Wall Design') : 'a deleted / archived item'; };
+      const p = (text, color) => el('p', { 'data-walllink': link.how, style: { fontSize: '0.8rem', color: color || 'var(--ink-secondary)', margin: '0 0 0.5rem' } }, text);
+      const unlink = el('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick() { delete inputs.refs.wallSource; refresh(true); } }, 'Unlink');
+      if (link.how === 'none') {
+        sec.appendChild(p('Not linked: walls drawn with the Wall tool are used. To use the walls of a Shear Wall Design item, open it and tick this item under Loading → "Line loads from Diaphragm Analysis" (then save it). That one tick links both ways: this item gets the walls, Shear Wall Design gets the line loads. Its line names must match the grid names of this plan.'));
         return sec;
       }
+      if (link.how === 'linked') sec.appendChild(p('Walls from ' + nameOf(link.id) + ' — linked in Shear Wall Design (Loading → "Line loads from Diaphragm Analysis"). Untick this item there to unlink.'));
+      else if (link.how === 'legacy') sec.appendChild(el('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' } },
+        p('Walls from ' + nameOf(link.id) + ' — linked here only: that item does not take this item\'s line loads. Tick this item in it (Loading → "Line loads from Diaphragm Analysis") to send them.', 'var(--stale)'), unlink));
+      else sec.appendChild(p(link.ids.length + ' Shear Wall Design items tick this item (' + link.ids.map(nameOf).join(', ') + ') — untick it in all but one. '
+        + (link.id ? 'Until then the walls come from ' + nameOf(link.id) + ' (linked before).' : 'Until then no walls are linked.'), 'var(--fail)'));
+      const swd = refs.wallSource;
       if (!swd) { sec.appendChild(el('p', { style: { color: 'var(--fail)', fontSize: '0.8rem' } }, 'The linked Shear Wall Design item was not found (deleted or archived).')); return sec; }
       const lv = swd.levels.find(l => String(l.name).trim().toLowerCase() === String(inputs.level.name || '').trim().toLowerCase());
       const t = el('table', { className: 'dynamic-table' });
@@ -886,7 +931,7 @@ export const diaphragmAnalysis = {
           refresh(true);
         } };
       box.appendChild(renderPlanEditor({ inputs, plan, errors: results.errors, warnings: results.warnings, state: ed, refresh, wallsLinked: !!refs.wallSource,
-        loadCases: results.analysis && results.analysis.cases, q: results.q }));
+        loadCases: results.analysis && results.analysis.cases, q: results.q, notClosed: notClosedOf(results) }));
       box.appendChild(el('p', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', marginTop: '0.4rem' } },
         'ΣA = ' + f2(results.sumA) + ' sf · ' + results.counts.grids + ' grids · ' + results.counts.openings + ' openings · ' + results.counts.walls + ' walls · ' + results.counts.diaphragms + ' diaphragms · ' + results.counts.tds + ' TDs'));
       return box;

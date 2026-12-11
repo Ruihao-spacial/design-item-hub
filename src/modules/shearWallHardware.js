@@ -135,6 +135,17 @@ export function floorDepthBelowIn(levels, levelId, groundDepth) {
   if (i < 0) return 0;
   return depthIn(i === levels.length - 1 ? groundDepth : levels[i + 1].floorPlateDepth);
 }
+// Setup row that holds the floor plate depth below the walls of a level, when it was left blank (user 2026-12-10: a
+// blank row warns until the engineer enters a depth; an entered 0 is an answer and does not warn).
+// → null (entered, or not a level) | { ground: bool, rowName }
+const isBlank = (v) => v == null || String(v).trim() === '';
+export function floorDepthBlankRow(levels, levelId, groundDepth) {
+  const i = (levels || []).findIndex(l => l.id === levelId);
+  if (i < 0) return null;
+  if (i === levels.length - 1) return isBlank(groundDepth) ? { ground: true, rowName: 'Ground' } : null;
+  const below = levels[i + 1];
+  return isBlank(below.floorPlateDepth) ? { ground: false, rowName: below.name || 'the level below' } : null;
+}
 // MSTC strap table (floor clear span) for the walls of a level: the smallest clear span ≥ the floor plate depth below;
 // a blank depth keeps the level's stored floorClearSpan (items saved before the depth existed, default 16").
 // over: the depth exceeds the largest table (the largest is used and the caller warns).

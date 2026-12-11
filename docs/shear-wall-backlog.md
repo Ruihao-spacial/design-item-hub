@@ -20,6 +20,58 @@ the local DB (README, Tests).
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
 ## Next session — start here (set 2026-11-11, end of session)
+**Update 2026-12-10 (user review of the open items below; PR #10 merged 2026-11-13):**
+1. Browser check — **done**, SSWH panels work.
+2. Simpson anchor arm — **closed**: on Simpson's side; keep the printed (conservative) 7.75 / 9.5 / 12 in.
+3. **Built (uncommitted):** blank floor plate depth warns. Every Setup row left blank (floors between stories and
+   Ground) under walls of a line → `ln.depthWarnings` (`floorDepthBlankRow`, shearWallHardware.js); an entered 0 is
+   an answer and does not warn. Floor rows between stories: red "not entered" next to the Setup row, ⚠ under the line
+   badge, badge text "floor plate depth not entered" (WARN, never NG), PDF section "Floor plate depth not entered", PDF
+   front page WARN. Blank **Ground** row (user 2026-12-10, usually 0 on slab): red note on Setup, but only a grey ⓘ
+   under the badge and a PDF "Ground depth note" — no WARN. No calc change (all 36 repo items: values identical;
+   tests in shearWallFloorDepth.test.mjs). Repo items: 19 / 36 get the floor WARN, all 36 the Ground note → SWD
+   freeze baseline needs the user's OK to rewrite.
+4. (a) **Checked:** an upper wall end over a post in the story below already goes down the post (test "Offset stacking:
+   SW-7 right end goes to P-17"); the wall below keeps its own T/C. Without a post: warning, now naming the place —
+   "right end at 41.0 ft lands mid-wall on SW-8 — add a post in <story below> at 41.0 ft (no load transferred)" (same
+   for a post base). (b) lever arm = L — **leave it** (user).
+5. 26011-Main follow-ups — plan `~/.claude/plans/compressed-gathering-bentley.md` (approved 2026-12-10), built step by step:
+   - **§0 DONE (uncommitted): link DA ↔ SWD once, in SWD.** Ticking a DA item in SWD (Loading) gives that DA the SWD
+     walls (`src/linkResolve.js` reverseRefId; DA ref `reverse`); DA Setup shows the link read-only; DA save stores the
+     resolved id; a DA-only link (before) still works ("legacy" note + Unlink); two SWD items ticking one DA → the stored
+     one wins, else none. SWD reads its DA items' current results (itemForm hook `currentOutputsOf`) — no "open and save
+     once" for Adopt plan grids / transfer balance. Prod check 2026-12-10 (read-only): no DA changes.
+     Test `tests/daSwdLinkOnce.test.mjs`.
+   - **§1–2 DONE (uncommitted): red error when DA loads are not current** (`shearWallDaStatus.js`, results.js
+     `linkProblems`): held (DA case fails / paused; lists the loads still used), DA plan errors, not updated. Red panel
+     in the item form (with Update; DA rows left the yellow notice), red project-list badge "DA loads held" / "DA loads
+     not updated", PDF first section "Line loads from Diaphragm Analysis — not current when printed". No calc change.
+     Test `tests/swdDaStatus.test.mjs` (26011 case: 2nd Floor F_x 48.4 k → N-S seismic held).
+     **Revised after the user's look (2026-12-10):** lists, one row each; a DA that does not pass (plan errors, a failed
+     check, a held case) is fixed in the DA — "Open <DA>" button, Update does NOT take its loads until it passes
+     (`daSourceFails`, applyLinks); ticked DA marked "does not pass" in Loading; project list: the DA row gets "Checks
+     fail" / "Plan errors" (`failingSummary`), the SWD row "Linked DA fails" / "DA loads not updated". Speed: one DA calc
+     ≈ 6 s (26998 2nd Floor) → results.js `withResultsCache` per render pass; SWD reads DA once per save.
+   - **§3 DONE (uncommitted): Pin & lock** (`shearWallPin.js`: pinDesign, designFingerprint / designHash, lockState,
+     unpinAll). Lock chip at the right end of the SWD tab row (🔓 Not locked [Pin & lock…] [All to auto…] / 🔒 Locked /
+     🔓 Lock broken [Pin & lock again…] [Remove lock]); inline confirm in place, messages as toasts, reasons on hover.
+     `inputs.designLock = { at, fp }`; a change that alters the results (hash of every pick / force / ratio / drift /
+     check status) opens an in-page pop-up: Undo / Unlock and keep; a linked DA that changed or fails breaks the lock at
+     once; 🔒 badge on the elevation toolbar and in the project list. "All to auto" clears every override (hand-picked
+     too). Pin verified on all 36 repo items + 26998: identical design. Test `tests/swdPin.test.mjs`.
+   - **User requests 2026-12-10 DONE (uncommitted):** save with a line that has no walls (G2 flags load with no wall);
+     wall DL types from a Flat Load assembly (lateral dead load, update notice); "+ <dir> from grid…" adds a line on a
+     linked DA grid (name, length, plan start when adopted). Test `tests/swdRound1210.test.mjs`.
+   - SWD freeze baseline rewritten 2026-12-10 (user OK; only `form` changed: lock chip). Full `npm test` green.
+   - **User list 2026-12-10 (DONE, uncommitted):** project-page breadcrumb "Projects" went to the same page (onBack()
+     → onBack(true)); pages no longer draw after you left them (async guard); DA "use" k_D filled k_C (fixed, reads the
+     ELF's current results); DA support triangles point along the support line toward +Y / +X; DA "⚠ Does not close
+     (N)" sign at the right of the tab row (→ Checks) and on the plan (`notClosedOf`); SWD Setup "Foundation concrete
+     strength" (no WSWH wording), SDC greyed when it comes from the linked Base Shear; "from grid…" picker shown greyed
+     when every grid is used; **line lock** (line.designLock, chip at the right of each line's tab row, Pin & lock line /
+     All to auto / Remove lock; the pop-up names the line; DA problems break only the lines they touch).
+     Tests `tests/daRound1210.test.mjs`, line-lock tests in `tests/swdPin.test.mjs`.
+   - Next (on hold until the user says): §4 load-sharing change note.
 **State:** branch `sw-posts-double-hd` — round committed (30e5f56), master merged in after PR #9 (00fc03b), backlog
 (f58f9c2); **PR #10 → master open, mergeable**. CALC_VERSION **v27**, schema **13** (unchanged this round). All 45
 `npm test` commands green, `npx vite build` OK, SWD freeze baseline = the accepted v27 state. Round items 1–7 + elevation

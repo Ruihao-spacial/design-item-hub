@@ -154,7 +154,8 @@ function validateShearWall(inputs, errors) {
       requirePositive(errors, line.totalLength, `${lineLabel} total length`);
       const lineLength = asNumber(line.totalLength);
       const walls = Array.isArray(line.walls) ? line.walls : [];
-      if (walls.length === 0) errors.push(`${lineLabel} needs at least one wall segment.`);
+      // a line with no walls yet can be saved (user 2026-12-10): the calc runs, and a line that carries load with no wall
+      // fails its story-shear check (G2) in the results
       walls.forEach((wall, wallIndex) => {
         const wallLabel = wall.mark?.trim() || `${lineLabel} wall ${wallIndex + 1}`;
         requirePositive(errors, wall.length, `${wallLabel} length`);
