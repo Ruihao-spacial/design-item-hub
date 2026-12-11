@@ -14,6 +14,7 @@ if (!globalThis.document) {
 const { getModule } = await import('../src/modules/registry.js');
 const { currentOutputs } = await import('../src/results.js');
 const { notClosedOf } = await import('../src/modules/diaphragmAnalysis.js');
+const { chordForce } = await import('../src/modules/tdMembers.js');
 
 const clone = v => JSON.parse(JSON.stringify(v));
 const load = f => JSON.parse(fs.readFileSync(new URL('./fixtures/da-user/' + f, import.meta.url), 'utf8'));
@@ -31,6 +32,9 @@ const form = (its, id, extra = {}) => {
   da.renderForm(box, clone(it.inputs), () => {}, its, () => {}, { itemId: id, ...extra });
   return box;
 };
+// The failing example (DA item 6, 2026-12-11): since V3 the automatic load lines close 26998 at any F_x, so TD4's load
+// line on grid 4 is set by hand to one side (+) — the case before the fix (42 lb left open at 48.4 k)
+const oneSidedTd4 = inp => { const g4 = inp.grids.find(g => g.name === '4'); const t = inp.tds.find(x => x.mark === 'TD4'); t.loadsMode = 'manual'; t.loads = [{ gridId: g4.id, side: '+' }]; };
 const btn = (box, text) => [...box.querySelectorAll('button')].find(b => b.textContent === text);
 
 test('2) "use" on the diaphragm level fills k_D, on the collector level fills k_C (current ELF results)', () => {
@@ -82,6 +86,7 @@ test('4) Does not close: red sign at the right end of the tab row (→ Checks) a
   assert.ok(!box0.querySelector('[data-notclosed]'), 'closes: no sign');
   const its = items();
   its[2].inputs.level.fx = '48.4';
+  oneSidedTd4(its[2].inputs);
   const r = currentOutputs(da, its[2], its);
   const nc = notClosedOf(r);
   assert.ok(nc && nc.title === 'Does not close' && nc.count >= 1);
@@ -97,10 +102,11 @@ test('4) Does not close: red sign at the right end of the tab row (→ Checks) a
   assert.equal(da.failingSummary(r).text, 'Does not close');
 });
 
-test('Item 6 (a): TD4 is flagged — line 4 passes into it from the other edge and its run is left open by ≈ P; TD3 / Roof TD2 are not', () => {
+test('Item 6 (a): TD4 set one-sided by hand is flagged — line 4 passes into it from the other edge and its run is left open by ≈ P; TD3 / Roof TD2 are not', () => {
   for (const fx of ['20', '48.4']) {
     const its = items();
     its[2].inputs.level.fx = fx;
+    oneSidedTd4(its[2].inputs);
     const w = currentOutputs(da, its[2], its).warnings.filter(x => x.code === 'td-pass-through');
     assert.equal(w.length, 1, fx + ': ' + w.map(x => x.msg).join(' | '));
     assert.match(w[0].msg, /^TD TD4: line 4 also enters TD TD4 from its other edge carrying \d+ lb, and the run on line 4 is left open by \d+ lb/);
@@ -109,9 +115,40 @@ test('Item 6 (a): TD4 is flagged — line 4 passes into it from the other edge a
     assert.deepEqual(roof, [], 'Roof: none');
   }
   // the numbers of the diagnosis: 33 lb in from the other edge, 42 lb open at 48.4 k
-  const its = items(); its[2].inputs.level.fx = '48.4';
+  const its = items(); its[2].inputs.level.fx = '48.4'; oneSidedTd4(its[2].inputs);
   const msg = currentOutputs(da, its[2], its).warnings.find(x => x.code === 'td-pass-through').msg;
   assert.match(msg, /carrying 33 lb, and the run on line 4 is left open by 42 lb \(load into the TD ≈ 42 lb\)/);
+});
+
+test('Item 6 (b, V3): automatic load lines — line 4 is "both" (chord of two diaphragms), TD4 has no disrupted force, line 4 closes at any load', () => {
+  for (const fx of ['20', '48.4', '100']) {
+    const its = items();
+    its[2].inputs.level.fx = fx;
+    const r = currentOutputs(da, its[2], its);
+    assert.equal(notClosedOf(r), null, fx + ' k closes');
+    const td4 = r.tds.find(t => t.mark === 'TD4');
+    assert.deepEqual(td4.loadLines.map(l => [l.grid, l.side]), [['4', 0]], 'line 4 from both sides');
+    const run = r.tdRuns.find(t => t.mark === 'TD4' && t.caseId === 'y-E');
+    assert.ok(Math.abs(run.skill.td_P1) < 1e-6, 'P = 0 (42 − 42 at the high edge)');
+    assert.ok(r.warnings.some(w => /TD TD4: no disrupted force/.test(w.msg)));
+    assert.ok(!r.warnings.some(w => w.code === 'td-pass-through'), 'nothing to warn about');
+    const cs = r.analysis.cases.find(c => c.id === 'y-E');
+    const m = cs.members.find(x => x.family === 'chord' && Math.abs(x.at - 72) < 1e-6);
+    const line4 = m.runs.find(u => u.from < 100 && u.to > 109);
+    assert.ok(Math.abs(line4.residual) < 0.01, 'line 4 left open ' + line4.residual);
+  }
+});
+
+test('Item 6 (b, V1): the chord force of a line shared by two diaphragms is the net of both (= the member run)', () => {
+  const its = items(); its[2].inputs.level.fx = '48.4';
+  const r = currentOutputs(da, its[2], its);
+  const cs = r.analysis.cases.find(c => c.id === 'y-E');
+  const n = chordForce(cs, 72, 100, '-');
+  assert.match(n.how, /^net of 2 pieces/);
+  const m = cs.members.find(x => x.family === 'chord' && Math.abs(x.at - 72) < 1e-6);
+  const run = m.runs.find(u => u.from < 100 && u.to > 109);
+  const at100 = run.points.find(([p]) => Math.abs(p - 100) < 1e-6)[1];
+  assert.ok(Math.abs(n.N - at100) < 0.5, 'net ' + n.N + ' vs member run ' + at100);
 });
 
 console.log(passed + ' passed');

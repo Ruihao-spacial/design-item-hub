@@ -68,7 +68,19 @@ export function zeroShearPoint(d, st, c) {
 }
 
 // Force in the member on line c (along the span) at section s. Returns { N, how, diaphragm } or null.
+// Chord force of line c at section s. A line that is the chord of several diaphragm pieces (one ends on it, the next
+// starts on it) carries the NET of their chord forces (DA item 6, user 2026-12-11; before, the first piece found was
+// taken: 26998 TD4 line 4 at x 100 gave 1718 lb, the net is 33 lb — the member run agrees).
 export function chordForce(cs, c, s, side = '') {
+  const parts = [];
+  for (const d of cs.diaphragms) { const r = chordForceOf({ ...cs, diaphragms: [d] }, c, s, side); if (r) parts.push(r); }
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0];
+  return { N: parts.reduce((a, r) => a + r.N, 0), how: 'net of ' + parts.length + ' pieces: ' + parts.map(r => r.diaphragm + ' ' + r.how + ' = ' + Math.round(r.N)).join(' + '),
+    diaphragm: parts.map(r => r.diaphragm).join('+') };
+}
+// one diaphragm piece (cs.diaphragms = [d])
+function chordForceOf(cs, c, s, side = '') {
   for (const d of cs.diaphragms) {
     if (s < d.lo - EPS || s > d.hi + EPS || c < d.across[0] - EPS || c > d.across[1] + EPS) continue;
     const x = intervalAt(d, s, side);

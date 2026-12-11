@@ -46,7 +46,13 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
   const P = f.loads.map((l, i) => {
     let N = null, txt;
     if (type === 'chord' && l.side === 0) { // members from both edges (G1): P = N from the high edge − N from the low edge
-      const rl = chordForce(cs, l.grid.at, e1, '-'), rh = chordForce(cs, l.grid.at, e2, '+');
+      // a chord that continues through the TD (still a chord just inside the high edge): both chord forces are taken at
+      // the same section, the high edge — the TD carries only the jump at that joint (DA item 6, user 2026-12-11;
+      // 26998 TD4 line 4: 42 − 42 = 0, "no disrupted force"). Otherwise (Ex 8.1 TD1 line B) the low edge as before.
+      const rIn = chordForce(cs, l.grid.at, e2, '-');
+      const through = rIn && !/inside a band/.test(rIn.how);
+      const rl = through ? { ...rIn, how: 'continuous through the TD, at the high edge: ' + rIn.how } : chordForce(cs, l.grid.at, e1, '-');
+      const rh = chordForce(cs, l.grid.at, e2, '+');
       if (rl || rh) {
         const Pv = (rh ? rh.N : 0) - (rl ? rl.N : 0);
         how['td_P' + (i + 1)] = `line ${l.grid.name} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`;

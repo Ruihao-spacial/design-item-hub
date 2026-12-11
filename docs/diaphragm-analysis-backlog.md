@@ -46,8 +46,26 @@ Case: 26998 2nd Floor (fixture t98-2nd, also 26993 copy), only F_x changed. Load
     (rule 1310 vs 1339 lb, today −29 lb open = the accepted G2 item of 2026-11-10 — the rule would close it exactly);
     26999 TD2 lines 5 / 5.5 (P from a wall-less line handed into the TD as a strut — a different mechanism, today's P
     closes: the rule must NOT apply to handed strut loads).
-  - Not built. Next: decide with the user; then build behind the closure solver (P iterated with the other TDs' fields),
-    book 649 values unchanged, user-project line-force changes shown (TD4: none at 20 k; TD5: ≈ 29 lb on line 2).
+  - **Rejected by the user (2026-12-11):** it defines P from the closure check, which mixes the method with the engine —
+    the check must stay an independent check of the method.
+- **Method-consistent variants checked 2026-12-11** (full scratch copies of src, repo untouched; 24 local DA items incl.
+  the 9 book examples, DA tests, book doc):
+  | variant | change | TD4 (26998 / 26993) | everything else |
+  |---|---|---|---|
+  | V1 | `chordForce`: a line that is the chord of several diaphragm pieces carries the NET of their M/d (today: the first piece found) | unchanged (still open by P) | no change anywhere |
+  | V2 | V1 + automatic load lines: an edge where the line is the chord of two different diaphragms also counts → line 4 becomes `both` | P 17.4 → 3.6 lb; still open by P (8.8 lb at 48.4 k, fails ≈ 165 k) | no change |
+  | V3 | V2 + `both` on a chord that continues through the TD: compare both chord forces at the same section (the high edge) — the TD carries only the jump at the joint | **P = 0** ("no disrupted force at its load line"), line 4 closes exactly at 20 / 48.4 / 100 k | no change; book doc identical (649 values); line forces of all 24 items identical |
+  V3 keeps one idea through method and engine: the TD carries the jump of the member force at its joint (method,
+  section M/d, net of the pieces on the line); the member runs (engine) then close without being used to set P.
+  Tests to update with V3: daRound1210 and swdDaStatus use 26998 at 48.4 k as their failing example — it no longer
+  fails (needs another failing example). The (a) warning stays as a safety net (manual one-sided lines).
+  TD5 / line 2 29 lb (G2, accepted 2026-11-10) is a separate item — not touched by V1–V3.
+- **V3 BUILT 2026-12-11 (user: "yes, build V3"):** tdMembers `chordForce` (net of the pieces on a line), tdGeometry
+  `detectTdLoads` (an edge where the grid is the chord of two different diaphragms counts), tdDerive `deriveTd` (a
+  `both` chord that continues through the TD: both forces at the high edge). Repo results = the V3 probe on all 24 local
+  DA items (only TD4 of 26998 / 26993 changes: P 0, "no disrupted force", line forces identical); book doc identical.
+  Tests: daRound1210 (V3 + V1 tests); the failing example of daRound1210 / swdDaStatus / swdPin is now 26998 48.4 k with
+  TD4's load line set one-sided by hand (the case before the fix).
 - **(a) built 2026-12-10:** warning `td-pass-through` (passThroughWarnings, diaphragmAnalysis.js) when a one-sided load
   line's grid carries ≥ 10 % of the TD load in from the other edge AND its run is left open by ≥ half the TD load.
   Local DB: only 26998 / 26993 TD4 flagged (24 DA items incl. the 9 book examples). Test in daRound1210.

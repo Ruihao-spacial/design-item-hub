@@ -30,7 +30,10 @@ const project = () => Object.keys(names).map(f => { const j = load(f); return { 
 // the SWD item after "Update from linked items" (and save)
 const updated = items => { const s = items[0]; return [{ ...s, inputs: applyLinkUpdates(swdMod, s.inputs, items, s.id) }, ...items.slice(1)]; };
 const kinds = ps => ps.map(p => p.kind);
-const failing2nd = () => { const items = updated(project()); items[2].inputs.level.fx = '48.4'; return items; };
+// The failing example (DA item 6, 2026-12-11): since V3 the automatic load lines close 26998 at any F_x, so TD4's load
+// line on grid 4 is set by hand to one side (+) — the case before the fix (42 lb left open at 48.4 k)
+const oneSidedTd4 = inp => { const g4 = inp.grids.find(g => g.name === '4'); const t = inp.tds.find(x => x.mark === 'TD4'); t.loadsMode = 'manual'; t.loads = [{ gridId: g4.id, side: '+' }]; };
+const failing2nd = () => { const items = updated(project()); items[2].inputs.level.fx = '48.4'; oneSidedTd4(items[2].inputs); return items; };
 
 test('Saved 26998 SWD is behind a passing DA: "not updated", one row per load', () => {
   const items = project();
@@ -67,9 +70,11 @@ test('Update does not take the loads of a DA that does not pass (the problem can
   const after = updated(items);
   assert.deepEqual(after[0].inputs.directions.map(d => d.lines.map(l => l.levelLoads)), before.directions.map(d => d.lines.map(l => l.levelLoads)), 'no load changed');
   assert.deepEqual(kinds(linkProblems(swdMod, after[0], after)), ['daFails'], 'still listed');
-  // once the DA passes again (F_x back to 20), Update takes its loads
-  after[2].inputs.level.fx = '20';
-  assert.deepEqual(linkProblems(swdMod, after[0], after), []);
+  // once the DA passes again (automatic load lines back): its 48.4 k loads are "not updated", and Update takes them
+  after[2].inputs.tds.find(x => x.mark === 'TD4').loadsMode = 'auto';
+  assert.deepEqual(kinds(linkProblems(swdMod, after[0], after)), ['notUpdated']);
+  const again = updated(after);
+  assert.deepEqual(linkProblems(swdMod, again[0], again), []);
 });
 
 test('DA plan errors: fails, all loads at that level listed as still used', () => {

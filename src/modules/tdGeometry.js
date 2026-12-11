@@ -103,7 +103,8 @@ export function parsePlan(inputs) {
 // TD load lines from the plan (user 2026-11-03). A load line is a grid running like the supports, between them or on
 // an overhang (past its support up to and including the tip — user 2026-11-04), where a member arrives at one of the TD's long edges from outside — where the sheathing
 // changes across that grid just outside the edge (a notch / outline step, or an opening edge), or failing that a wall
-// on the grid outside the TD, or the grid is a support line of another diaphragm reaching the edge. The side is the
+// on the grid outside the TD, or the grid is a support line of another diaphragm reaching the edge, or the grid is the
+// chord of two different diaphragms there (2026-12-11). The side is the
 // edge it arrives at; both edges → 'both'. All 20 book TDs (Ex 3.3–8.4) are found this way. Returns
 // [{ grid, side: '-' | '+' | 'both', why }] (top first is not implied; tdFrame orders them).
 export function detectTdLoads(plan, t) {
@@ -134,6 +135,16 @@ export function detectTdLoads(plan, t) {
       else if (a && plan.diaphragms.some(d => d.dir === t.dir && d.supports.some(q => q && q.id === g.id) &&
         d.parts.some(q => { const [x, y] = pt(g.at, c); return x >= q.x1 - EPS && x <= q.x2 + EPS && y >= q.y1 - EPS && y <= q.y2 + EPS; })))
         why = 'support line of a diaphragm next to the TD';
+      // the chord of two different diaphragms (one ends on the grid here, the other starts on it): their net chord force
+      // arrives at this edge (DA item 6, user 2026-12-11 — 26998 TD4 line 4 at x 100)
+      else if (a && b) {
+        const [x, y] = pt(g.at, c);
+        const on = (q, k) => (sAx === 'y' ? Math.abs(q[k] - y) < EPS && x >= q.x1 - EPS && x <= q.x2 + EPS : Math.abs(q[k] - x) < EPS && y >= q.y1 - EPS && y <= q.y2 + EPS);
+        const [k1, k2] = sAx === 'y' ? ['y2', 'y1'] : ['x2', 'x1'];
+        const lowD = plan.diaphragms.filter(d => d.dir === t.dir && d.parts.some(q => on(q, k1)));
+        const highD = plan.diaphragms.filter(d => d.dir === t.dir && d.parts.some(q => on(q, k2)));
+        if (lowD.some(d => highD.some(e => e.id !== d.id))) why = 'chord of two diaphragms (' + lowD.map(d => d.mark).join('/') + ' | ' + highD.map(d => d.mark).join('/') + ')';
+      }
       if (why) sides.push({ side, why });
     }
     if (sides.length) out.push({ grid: g, side: sides.length === 2 ? 'both' : sides[0].side, why: sides.map(s => s.why).join('; ') });

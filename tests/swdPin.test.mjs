@@ -188,6 +188,7 @@ test('26998: a DA that changes (2nd Floor F_x 48.4 k) breaks the SWD lock at onc
   its[0] = { ...its[0], inputs: sw };
   assert.equal(shearWallDesign.lockBadge(sw, out, linkProblems(swdM, its[0], its)).text, '🔒 Locked');
   its[2].inputs.level.fx = '48.4';
+  { const g4 = its[2].inputs.grids.find(g => g.name === '4'); const t = its[2].inputs.tds.find(x => x.mark === 'TD4'); t.loadsMode = 'manual'; t.loads = [{ gridId: g4.id, side: '+' }]; } // the failing example (TD4 one-sided)
   const probs = linkProblems(swdM, its[0], its);
   const ls = lockState(sw, out, probs);
   assert.equal(ls.state, 'broken');
