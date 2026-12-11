@@ -10,6 +10,34 @@ a load line with side `both` and a wall inside the TD ignores the wall, so the c
 Roof x, TD7 line 5 / SW-54; worked around by side −). Options when picked up: (a) a warning "set the side to − or +",
 (b) count the wall in a both-sides P (calc change, needs a hand check first). Source: Shared Drive
 `26011-Main DA-SWD load update 2026-11-30.md` §5.
+Item 5 **diagnosed 2026-12-11** (read-only on production 26011-Main, current code incl. V3, in-page; nothing written):
+Roof x, TD7 (x 70–87, y 57–85, supports 2 / 6), SW-54 on line 5 inside TD7 (strut line, offset wall line 5/6).
+| TD7 load line 5 | result | TD7 P |
+|---|---|---|
+| left (−) | closes (2: 10.40, 3: 13.98, 5: 1.84, 6: 24.15 k) | 1838 lb = ≈ 0 from outside + 1838 lb of SW-54 inside the TD |
+| right (+) | closes, same line forces | 1838 lb (same) |
+| **both** | FAILS (line 5 open by 1759 lb, line forces held) | **3518 lb** = (0 + 1759 of SW-54) − (0 − 1759 of SW-54): **the wall inside the TD is counted twice** |
+| automatic | FAILS — picks lines 3 and 1.7, not line 5 | — |
+Causes: (1) `deriveTd` strut `both`: each side's force (`crossForce`) already includes the wall part inside the TD, so
+P = N_high − N_low adds it once from each side. Method: the wall inside the TD is ONE disruption — count it once
+(P = outside force at the high edge − outside force at the low edge + the wall part inside, once). (2) automatic load
+lines (`detectTdLoads`) look only for walls OUTSIDE the TD; a wall standing inside the TD on a grid that runs like the
+supports is what disrupts that line and should make it a load line. Not built — awaits the user's go.
+**V4 checked 2026-12-11** (scratch copy; repo untouched): (1) `crossForce` also returns the wall part inside the TD
+(`wallIn`); a `both` strut line: P = force at the high edge − force at the low edge + that wall part once; (2)
+`detectTdLoads`: a grid parallel to the supports with a wall standing inside the TD (and no other reason) → a `both` load
+line. Results: book doc identical (649 values); all 24 local DA items identical; DA tests pass. **Production 26011-Main
+(read-only, in-page): TD7 with left / both / right / automatic all close, P = −1838 lb, same line forces (2: 10.40,
+3: 13.98, 5: 1.84, 6: 24.15 k); both 26011-Main DAs identical to today's code.**
+Separate, older issue found on the way (not in V4): automatic load lines take "a wall on line 3 outside the TD" for TD7
+where line 3 meets TD7's edge exactly at the end of TD8 (local 26998 rebuild, TD8 x 33–70) — that force belongs to TD8,
+TD7 finds "no member force at load line 3" and stops. On production (TD8 shortened to x 57) automatic closes.
+(Also with TD8 ending at x 57 in the rebuild, line 3 gets P = 0 for TD7 and the engine refuses a first load of 0 —
+same issue: the line-3 force belongs to TD8, the "wall outside the TD" rule should not give it to TD7.)
+**V4 BUILT 2026-12-11** (user: "build V4"): tdMembers `crossForce` returns `wallIn`; tdDerive `deriveTd` strut `both`
+counts the wall inside the TD once; tdGeometry `detectTdLoads` makes a grid with a wall inside the TD a `both` load
+line. Repo = the V4 probe on all 24 local DA items (identical to before); book doc identical; test daRound1210 (item 5).
+
 New item 6 **open — why a bigger load makes a closed plan "not close"** (user 2026-12-10; diagnosis, no fix yet).
 Case: 26998 2nd Floor (fixture t98-2nd, also 26993 copy), only F_x changed. Load along y, member run on line 4 (x 66–112):
 | F_x (k) | 20 | 48.4 | 60 |

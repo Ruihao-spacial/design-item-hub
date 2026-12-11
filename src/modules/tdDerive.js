@@ -75,8 +75,12 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
       if (l.side === 0) { // members from both edges (as G1 for a chord, user test 2026-11-03): P = N at the high edge − N at the low edge
         const rl = crossForce(cs, l.grid, e1, ranges), rh = crossForce(cs, l.grid, e2, ranges);
         if (rl || rh) {
-          how['td_P' + (i + 1)] = `${tag} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`;
-          return (rh ? rh.N : 0) - (rl ? rl.N : 0);
+          // a wall standing inside the TD is one disruption, but each side's force includes it — count it once
+          // (DA item 5, user 2026-12-11; 26011-Main Roof TD7 / SW-54: 3518 lb before, 1838 lb = left or right alone)
+          const W = rl && rh && Math.abs(rl.wallIn || 0) > 1e-9 && Math.abs(rh.wallIn || 0) > 1e-9 ? rl.wallIn : 0;
+          how['td_P' + (i + 1)] = `${tag} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`
+            + (W ? ` + ${Math.round(W)} lb (the wall inside the TD, counted once)` : '');
+          return (rh ? rh.N : 0) - (rl ? rl.N : 0) + W;
         }
       }
       const r = l.side === 0 ? null : crossForce(cs, l.grid, l.side > 0 ? e2 : e1, ranges);

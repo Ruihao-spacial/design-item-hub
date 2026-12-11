@@ -104,7 +104,7 @@ export function parsePlan(inputs) {
 // an overhang (past its support up to and including the tip — user 2026-11-04), where a member arrives at one of the TD's long edges from outside — where the sheathing
 // changes across that grid just outside the edge (a notch / outline step, or an opening edge), or failing that a wall
 // on the grid outside the TD, or the grid is a support line of another diaphragm reaching the edge, or the grid is the
-// chord of two different diaphragms there (2026-12-11). The side is the
+// chord of two different diaphragms there (2026-12-11), or a wall stands inside the TD on the grid (2026-12-11). The side is the
 // edge it arrives at; both edges → 'both'. All 20 book TDs (Ex 3.3–8.4) are found this way. Returns
 // [{ grid, side: '-' | '+' | 'both', why }] (top first is not implied; tdFrame orders them).
 export function detectTdLoads(plan, t) {
@@ -147,7 +147,11 @@ export function detectTdLoads(plan, t) {
       }
       if (why) sides.push({ side, why });
     }
-    if (sides.length) out.push({ grid: g, side: sides.length === 2 ? 'both' : sides[0].side, why: sides.map(s => s.why).join('; ') });
+    // a wall standing inside the TD on this grid disrupts the line there (DA item 5, user 2026-12-11: 26011-Main Roof
+    // SW-54 in TD7) — both sides, the wall counted once (tdDerive)
+    if (!sides.length && g.axis !== t.dir && plan.walls.some(w => w.gridId === g.id && w.to > e1 + EPS && w.from < e2 - EPS))
+      sides.push({ side: '-', why: 'wall on ' + g.name + ' inside the TD' }, { side: '+', why: 'wall on ' + g.name + ' inside the TD' });
+    if (sides.length) out.push({ grid: g, side: sides.length === 2 ? 'both' : sides[0].side, why: [...new Set(sides.map(s => s.why))].join('; ') });
   }
   return out;
 }

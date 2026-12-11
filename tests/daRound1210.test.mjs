@@ -151,4 +151,39 @@ test('Item 6 (b, V1): the chord force of a line shared by two diaphragms is the 
   assert.ok(Math.abs(n.N - at100) < 0.5, 'net ' + n.N + ' vs member run ' + at100);
 });
 
+// 26011-Main Roof (DA item 5) rebuilt on the 26998 fixtures: SW-54 on line 5 at x 75–81.5 (inside TD7), TD8 x 33–57 with
+// line 3, TD7 x 70–87 between lines 6 and 2 with line 5 as given (production check 2026-12-11: all four close, P −1838 lb)
+const td7Case = side => {
+  const its = items();
+  const s = its[0].inputs, r = its[1].inputs;
+  const sw = s.directions.flatMap(d => d.lines.flatMap(l => l.walls)).find(w => w.mark === 'SW-54');
+  sw.position = 75; sw.length = 6.5;
+  const gid = n => r.grids.find(g => g.name === n).id;
+  const td8 = r.tds.find(t => t.mark === 'TD8');
+  td8.x2 = '57'; td8.loads = [{ gridId: gid('3'), side: '-' }];
+  const ya = +r.grids.find(g => g.name === '6').at, yb = +r.grids.find(g => g.name === '2').at;
+  r.tds.push({ id: 'td-7', mark: 'TD7', dir: 'x', x1: '70', x2: '87', y1: String(Math.min(ya, yb)), y2: String(Math.max(ya, yb)), supports: [gid('2'), gid('6')],
+    loads: side === 'auto' ? [] : [{ gridId: gid('5'), side }], loadsMode: side === 'auto' ? 'auto' : 'manual', overhangs: [], overhang: null, engineer: {} });
+  return currentOutputs(da, its[1], its);
+};
+
+test('Item 5: a wall inside a TD (SW-54 in TD7) — left, right and both close with the same load; automatic finds line 5 from both sides', () => {
+  const res = {};
+  for (const side of ['-', '+', 'both']) {
+    const r = td7Case(side);
+    assert.equal(notClosedOf(r), null, side + ': closes');
+    const run = r.tdRuns.find(t => t.mark === 'TD7' && t.caseId === 'x-E');
+    res[side] = { P: run.skill.td_P1, lf: JSON.stringify(r.lineForces.map(l => [l.line, Math.round(l.E * 1000)])), how: run.how.td_P1 };
+  }
+  for (const side of ['+', 'both']) {
+    assert.ok(Math.abs(res[side].P - res['-'].P) < 1, side + ' P ' + res[side].P + ' vs ' + res['-'].P);
+    assert.equal(res[side].lf, res['-'].lf, side + ': same line forces');
+  }
+  assert.match(res.both.how, /the wall inside the TD, counted once/);
+  // automatic: the wall inside the TD makes line 5 a load line from both sides (on production 26011-Main automatic also
+  // closes; in this rebuild it also picks line 3 next to TD8 — an older, separate issue, DA backlog item 5 note)
+  const auto = td7Case('auto');
+  assert.ok(auto.tds.find(t => t.mark === 'TD7').loadLines.some(l => l.grid === '5' && l.side === 0), 'automatic: line 5 from both sides');
+});
+
 console.log(passed + ' passed');
