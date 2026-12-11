@@ -97,4 +97,21 @@ test('4) Does not close: red sign at the right end of the tab row (→ Checks) a
   assert.equal(da.failingSummary(r).text, 'Does not close');
 });
 
+test('Item 6 (a): TD4 is flagged — line 4 passes into it from the other edge and its run is left open by ≈ P; TD3 / Roof TD2 are not', () => {
+  for (const fx of ['20', '48.4']) {
+    const its = items();
+    its[2].inputs.level.fx = fx;
+    const w = currentOutputs(da, its[2], its).warnings.filter(x => x.code === 'td-pass-through');
+    assert.equal(w.length, 1, fx + ': ' + w.map(x => x.msg).join(' | '));
+    assert.match(w[0].msg, /^TD TD4: line 4 also enters TD TD4 from its other edge carrying \d+ lb, and the run on line 4 is left open by \d+ lb/);
+    assert.match(w[0].msg, /Check whether TD TD4 is needed/);
+    const roof = currentOutputs(da, its[1], its).warnings.filter(x => x.code === 'td-pass-through');
+    assert.deepEqual(roof, [], 'Roof: none');
+  }
+  // the numbers of the diagnosis: 33 lb in from the other edge, 42 lb open at 48.4 k
+  const its = items(); its[2].inputs.level.fx = '48.4';
+  const msg = currentOutputs(da, its[2], its).warnings.find(x => x.code === 'td-pass-through').msg;
+  assert.match(msg, /carrying 33 lb, and the run on line 4 is left open by 42 lb \(load into the TD ≈ 42 lb\)/);
+});
+
 console.log(passed + ' passed');

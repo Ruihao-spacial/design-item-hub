@@ -22,6 +22,47 @@ import { cantileverLimits, CANTILEVER_LIMITS_VERIFY } from './tdLimits.js';
 import { sharedGrids, gridShareDiff, applyGridShare, localOnlyGrids } from './tdGridShare.js';
 import { reverseRefId } from '../linkResolve.js';
 
+// A one-sided TD load line whose grid also carries a chord force into the TD from the OTHER edge (user 2026-12-10,
+// DA backlog item 6; 26998 2nd Floor TD4 / line 4): the one-sided load P counts only the force arriving at its own edge,
+// so the TD transfers a force the line already balances, and the run is left open by P (≈ 0.87 lb per kip there).
+// Warning only — no result changes. Fires when that other-edge force is ≥ 10 % of the TD's load (and ≥ 1 lb) AND the
+// run through the TD is left open by at least half the TD's load (TD4: 17.4 lb at 20 k = its P; a TD whose run closes —
+// 26998 TD3 on line F, Roof TD2 — balances the force from the other edge and is not flagged).
+export function passThroughWarnings(plan, cases, tdRuns, frames) {
+  const out = [], seen = new Set();
+  for (const cs of cases || []) {
+    for (const r of tdRuns || []) {
+      if (r.caseId !== cs.id || r.terminal !== 'OUTPUT' || !r.skill) continue;
+      const t = plan.tds.find(x => x.id === r.tdId), f = frames.get(r.tdId);
+      if (!t || !f || !f.loads) continue;
+      const P = Math.max(Math.abs(r.skill.td_P1 || 0), Math.abs(r.skill.td_P2 || 0));
+      if (!(P > 1)) continue;
+      for (const l of f.loads) {
+        if (!l.side) continue; // 'both' already counts both edges
+        const other = l.side > 0 ? f.edgeX1 : f.edgeX2;
+        const m = (cs.members || []).find(x => x.family === 'chord' && Math.abs(x.at - l.grid.at) < 1e-6);
+        const run = m && m.runs.find(u => u.from < other - 1e-6 && u.to > other + 1e-6);
+        if (!run || !run.points) continue;
+        // N on the line where it reaches the other edge (the run starts outside the TD on that side)
+        const pts = run.points.filter(([p]) => Number.isFinite(p)).sort((a, b) => a[0] - b[0]);
+        let N = null;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const [p0, n0] = pts[i], [p1, n1] = pts[i + 1];
+          if (other >= p0 - 1e-9 && other <= p1 + 1e-9) { N = p1 - p0 > 1e-9 ? n0 + (n1 - n0) * (other - p0) / (p1 - p0) : n0; break; }
+        }
+        if (N === null || Math.abs(N) < Math.max(1, 0.1 * P) || Math.abs(run.residual) < Math.max(1, 0.5 * P)) continue;
+        const key = t.id + '|' + l.grid.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ code: 'td-pass-through', warn: true,
+          msg: `TD ${t.mark}: line ${l.grid.name} also enters TD ${t.mark} from its other edge carrying ${Math.round(Math.abs(N))} lb, and the run on line ${l.grid.name} is left open by ${Math.round(Math.abs(run.residual))} lb (load into the TD ≈ ${Math.round(P)} lb) — `
+            + `the load line counts only one edge, so the TD transfers a force the line already balances. The open force grows with the load. Check whether TD ${t.mark} is needed (deleting it may close the plan).` });
+      }
+    }
+  }
+  return out;
+}
+
 // Something does not close (user 2026-12-10): failed analysis checks (open member runs, unbalanced line forces …) or plan
 // errors (nothing is analysed) → { title, count, tip } for the red sign in the tab row and on the plan; null when it passes
 export function notClosedOf(results) {
@@ -103,6 +144,7 @@ export function calcAll(inputs, refs = {}, opts = {}) {
     warnings.push({ code: 'swd-held', warn: true, msg: `Line forces of the ${cs.kind === 'E' ? 'seismic' : 'wind'} case along ${cs.dir} are held from Shear Wall Design until ${cs.paused.map(p => 'TD ' + p.mark).join(', ')} run(s) (offset wall line).` });
   for (const r of tdRuns) warnings.push(...(r.issues || []).map(i => ({ ...i, warn: true })));
   warnings.push(...wallsInSpan(plan, an.cases));
+  warnings.push(...passThroughWarnings(plan, an.cases, tdRuns, frames));
   let checks = equilibriumGate(an, an.cases.flatMap(cs => (cs.paused.length ? pausedChecks(plan, cs, tdRuns, frames) : [...netChecks(plan, cs, tdRuns, frames), ...offsetChecks(cs)])), link, warnings);
   for (const cs of an.cases) if (cs.failed && (cs.aboveMissed || []).length && !checks.some(c => c.caseId === cs.id && c.code === 'failed'))
     checks = [...checks, { caseId: cs.id, code: 'failed', ok: false, msg: `${cs.dir === 'y' ? '↕' : '↔'} ${cs.kind}: FAILED — ${cs.failed} (see the plan errors: collector end inside a diaphragm, or no diaphragm across the grid). The line forces are not sent to Shear Wall Design.` }];

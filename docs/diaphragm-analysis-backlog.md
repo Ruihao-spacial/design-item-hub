@@ -21,15 +21,42 @@ Case: 26998 2nd Floor (fixture t98-2nd, also 26993 copy), only F_x changed. Load
 - The residual is a fixed share of the load (≈ 0.87 lb per kip of F_x, always half the run's largest force): the analysis
   is linear, so it was never zero — at 20 k it passed only because of the 30 lb floor of the tolerance. It fails above
   F_x ≈ 30 / 0.87 ≈ 35 k.
-- Where it comes from: TD4 (load along y, x 100–109) at the outline step (109, 72). Its check says "edge x2 not compared —
-  a wall or sheathing edge ends inside a TD segment, so the engine's edge values are approximate". The approximate x2
-  edge value is what reaches line 4, and the run does not balance by that amount. (26011-Main 2026-11-30: deleting TD4
-  closes with identical line forces — TD4 carries only P ≈ 42 lb at 48.4 k.)
-- So "does not close" here is a real, small modelling gap at a TD whose edge is cut by a sheathing edge — not a load
-  problem. Options when picked up: (a) engine: take the exact edge profile (as the member diagram already does) into the
-  closure, so the TD edge hands its exact force to the line; (b) a plan warning "TD carries < x % of the load — check
-  whether it is needed" (TD4 case); (c) a relative-only tolerance would hide it — not recommended. Needs a hand check
-  (statics of TD4 and line 4) before any change.
+- Where it comes from (traced 2026-12-10, piece by piece; the first guess — the approximate x2 edge value — was wrong):
+  line 4 (y = 72, chord, x 66–112) runs straight through TD4 (x 100–109). At 48.4 k: x 66–100 the basic field adds
+  0.98 plf → N = 33.2 lb at TD4's left edge; inside TD4 basic 0.98 + TD4's own field 4.67 plf → 84.0 lb; x 109–112 (the
+  outline step) takes 42.0 lb off → **42.0 lb left = TD4's P₁ (42.02 lb)**. Without TD4's own field the run closes by
+  itself (33.2 + 0.98 × 9 = 42.0 at x 109, the step takes 42.0). So TD4 transfers a force nobody needed to transfer.
+- Why the TD got that load: its load lines are automatic. The rule (tdGeometry `detectTdLoads`) finds grid 4 on the +
+  edge (outline / notch step at x 109) but not on the − edge: there line 4 is an interior line, sheathed both sides, so
+  no reason is found — yet it carries 33.2 lb in from x 66. One-sided P = the whole force arriving at the + edge.
+- Tried (probe, not built): TD4 load line set to **both** by hand → much worse (P₁ = −862 lb at 20 k, −1676 lb at
+  48.4 k, line 5 opens too). **TD4 deleted** → closes at 20 k and 48.4 k (line forces at 20 k identical to auto).
+- Why "both" fails (tdDerive `deriveTd` → `chordForce`): the chord force at a TD edge is taken from beam theory, the
+  section moment / depth of ONE diaphragm piece: high edge x 109 → −M/d = 1050 / 25 = 42 lb (true outline edge: right);
+  low edge x 100 → +M/d = 37794 / 22 = **1718 lb**, but line 4 there is an interior line — the chord of the piece below
+  AND of the piece above — and its real (net) force is the difference of the two, **33 lb** (the member run). So P =
+  42 − 1718 = −1676 instead of 42 − 42 ≈ 0.
+- `chordForce` (tdMembers.js) returns the FIRST diaphragm whose band edge lies on the line — the piece above on an
+  interior line is never added. But the net chord force alone is not P either (inside TD4 the basic field adds 8.8 lb).
+- **(b) rule checked 2026-12-10 (probe only, no code change):** P of a load line = the left-over of that line's member
+  run through the TD computed with every field except this TD's own (what the line cannot balance without the TD).
+  - 9 book examples (local DA-BOOK): **26 of 26 load lines** — |P today| = left-over without the TD (the rule
+    reproduces the book).
+  - User projects: 47 of 53 agree. Differences: 26998 / 26993 TD4 line 4 (rule 0 → the fix); 26998 / 26993 TD5 line 2
+    (rule 1310 vs 1339 lb, today −29 lb open = the accepted G2 item of 2026-11-10 — the rule would close it exactly);
+    26999 TD2 lines 5 / 5.5 (P from a wall-less line handed into the TD as a strut — a different mechanism, today's P
+    closes: the rule must NOT apply to handed strut loads).
+  - Not built. Next: decide with the user; then build behind the closure solver (P iterated with the other TDs' fields),
+    book 649 values unchanged, user-project line-force changes shown (TD4: none at 20 k; TD5: ≈ 29 lb on line 2).
+- **(a) built 2026-12-10:** warning `td-pass-through` (passThroughWarnings, diaphragmAnalysis.js) when a one-sided load
+  line's grid carries ≥ 10 % of the TD load in from the other edge AND its run is left open by ≥ half the TD load.
+  Local DB: only 26998 / 26993 TD4 flagged (24 DA items incl. the 9 book examples). Test in daRound1210.
+- So "does not close" here is a load-line rule gap: a chord that passes through a TD from the other edge is not
+  counted. Options when picked up: (a) a plan warning when an automatic load line's grid also continues into the TD
+  from the other edge with a chord force (TD4: "line 4 passes through TD4 — check whether TD4 is needed"); (b) engine:
+  for such a line, P = force arriving at the + edge − force arriving at the − edge (needs the "both" formula
+  understood first, and the 9 book examples / 649 values unchanged); (c) a relative-only tolerance would hide it — not
+  recommended. Hand check of TD4 and line 4 before (b).
 **Update 2026-11-11:** PR #9 **merged to master** (c92a672), including 5bc7251 — ELF equation numbers per ASCE 7-22 (C_vx Eq. 12.8-13, F_x 12.8-12, V_x 12.8-14; user). The shear wall branch (PR #10) merged master in; all DA tests pass with the SWD v27 changes.
 **State:** committed on `da-phase3-td-engine` (36f892e, then the ELF review commit) and pushed; **PR #9 → master** open
 (the PR link is in the PR list; PR #8 merged 2026-11-09). CALC_VERSION **td-v19**, ELF **v2**; SWD untouched (CALC v24,
