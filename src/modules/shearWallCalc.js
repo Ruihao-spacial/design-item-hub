@@ -1,5 +1,5 @@
 import { nailingTable, autoSelectNailing, getNailingById, gaFor } from './shearWallNailing.js';
-import { autoSelectHoldown, autoSelectStrap, autoSelectPost, hdueMinPost, meetsMinPost, woodBasis, hdueLadder, mstcLadder, hdueOptions, mstcOptions, postSizeById, computePostCapacity, lrfdCap, anchorageFlex, floorDepthBelowIn, strapSpanInfo, strapSpanOf } from './shearWallHardware.js';
+import { autoSelectHoldown, autoSelectStrap, autoSelectPost, hdueMinPost, meetsMinPost, woodBasis, hdueLadder, mstcLadder, hdueOptions, mstcOptions, postSizeById, computePostCapacity, lrfdCap, anchorageFlex, floorDepthBelowIn, floorDepthBlankRow, strapSpanInfo, strapSpanOf } from './shearWallHardware.js';
 import { resolveVerticalLoadPath } from './shearWallLoadPath.js';
 import { comboDefs } from './shearWallCombos.js';
 import { gravityRows, wallGravity, gravityToElements } from './shearWallGravity.js';
@@ -790,12 +790,23 @@ export function calcAll(inputs) {
         }
       }
 
+      // Floor plate depth left blank on Setup under walls of this line (user 2026-12-10): warning only, d = 0 is used
+      const depthWarnings = [];
+      for (const lvl of levels) {
+        if (!allWalls.some(w => w.levelId === lvl.id)) continue;
+        const b = floorDepthBlankRow(levels, lvl.id, inputs.groundDepth);
+        if (!b) continue;
+        depthWarnings.push({ levelId: lvl.id, levelName: lvl.name || '', rowName: b.rowName, ground: b.ground,
+          message: (b.ground ? 'Ground depth (1st FF to TOC)' : 'Floor plate depth') + ' under the ' + (lvl.name || 'level') + ' walls is not entered'
+            + ' — Setup, row "' + b.rowName + '"; overturning uses Ftf only (d = 0). Enter the depth, or 0 if there is none' });
+      }
+
       return {
         lineId: line.id, lineName: line.name || '', perLevel,
         beamTransfers: loadPath.beamTransfers, postPaths: loadPath.postPaths,
         wallDeliveries: loadPath.wallDeliveries, comboGroups: loadPath.comboGroups,
         loadPathAudit: loadPath.loadPathAudit,
-        drift, deflWarnings,
+        drift, deflWarnings, depthWarnings,
       };
     };
     const perLine = (dir.lines || []).map(line => {

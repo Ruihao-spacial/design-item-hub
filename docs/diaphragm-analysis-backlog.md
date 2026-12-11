@@ -4,6 +4,33 @@ Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer 
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
 ## Next session — start here (set 2026-11-10, end of session)
+**Update 2026-12-09 (user review of the open items below):** item 1 (real PDF export from 26998) — agreed; item 3
+(check production ELF items after v2) — agreed; item 4 (deferred list) — keep as is. New item 5 **on hold** (user):
+a load line with side `both` and a wall inside the TD ignores the wall, so the case fails with no warning (26011-Main
+Roof x, TD7 line 5 / SW-54; worked around by side −). Options when picked up: (a) a warning "set the side to − or +",
+(b) count the wall in a both-sides P (calc change, needs a hand check first). Source: Shared Drive
+`26011-Main DA-SWD load update 2026-11-30.md` §5.
+New item 6 **open — why a bigger load makes a closed plan "not close"** (user 2026-12-10; diagnosis, no fix yet).
+Case: 26998 2nd Floor (fixture t98-2nd, also 26993 copy), only F_x changed. Load along y, member run on line 4 (x 66–112):
+| F_x (k) | 20 | 48.4 | 60 |
+|---|---|---|---|
+| open residual on line 4 (lb) | 17 | 42 | 52 |
+| largest force in that run (lb) | ~35 | 84 | 104 |
+| tolerance max(30 lb, 5 % of run max) | 30 | 30 | 30 |
+| result | closes | **FAILED** | **FAILED** |
+- The residual is a fixed share of the load (≈ 0.87 lb per kip of F_x, always half the run's largest force): the analysis
+  is linear, so it was never zero — at 20 k it passed only because of the 30 lb floor of the tolerance. It fails above
+  F_x ≈ 30 / 0.87 ≈ 35 k.
+- Where it comes from: TD4 (load along y, x 100–109) at the outline step (109, 72). Its check says "edge x2 not compared —
+  a wall or sheathing edge ends inside a TD segment, so the engine's edge values are approximate". The approximate x2
+  edge value is what reaches line 4, and the run does not balance by that amount. (26011-Main 2026-11-30: deleting TD4
+  closes with identical line forces — TD4 carries only P ≈ 42 lb at 48.4 k.)
+- So "does not close" here is a real, small modelling gap at a TD whose edge is cut by a sheathing edge — not a load
+  problem. Options when picked up: (a) engine: take the exact edge profile (as the member diagram already does) into the
+  closure, so the TD edge hands its exact force to the line; (b) a plan warning "TD carries < x % of the load — check
+  whether it is needed" (TD4 case); (c) a relative-only tolerance would hide it — not recommended. Needs a hand check
+  (statics of TD4 and line 4) before any change.
+**Update 2026-11-11:** PR #9 **merged to master** (c92a672), including 5bc7251 — ELF equation numbers per ASCE 7-22 (C_vx Eq. 12.8-13, F_x 12.8-12, V_x 12.8-14; user). The shear wall branch (PR #10) merged master in; all DA tests pass with the SWD v27 changes.
 **State:** committed on `da-phase3-td-engine` (36f892e, then the ELF review commit) and pushed; **PR #9 → master** open
 (the PR link is in the PR list; PR #8 merged 2026-11-09). CALC_VERSION **td-v19**, ELF **v2**; SWD untouched (CALC v24,
 freeze identical). `npm test` 724 ok, build OK, books 649 / 649.
@@ -27,7 +54,7 @@ freeze identical). `npm test` 724 ok, build OK, books 649 / 649.
   different Seismic Base Shear items; +25 % tick ≠ linked ELF 25 % box.
 
 **Open, next session:**
-1. User: merge PR #9 after review; export a DA PDF from 26998 in the app (the drawings were checked in Chrome by
+1. ~~User: merge PR #9 after review~~ (merged 2026-11-11); export a DA PDF from 26998 in the app (the drawings were checked in Chrome by
    rendering the fixtures in the page, not by a real download).
 2. ~~User to confirm: V_x = ΣF_i is ASCE 7-22 Eq. 12.8-13~~ **Resolved 2026-11-10 (user):** ASCE 7-22 numbering is C_vx Eq. 12.8-13, F_x Eq. 12.8-12, V_x = ΣF_i Eq. 12.8-14 (ELF table + equations page + tests updated).
 3. Saved ELF items with the light-frame or 25 % box ticked get lower collector forces when opened (v2 rules); the k_C

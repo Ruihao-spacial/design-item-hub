@@ -1825,6 +1825,15 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
   zoomBox.insertBefore(tsBox, zoomBox.firstChild);
   viewControls = zoomBox;
   toolbarRow.appendChild(zoomBox);
+  // Design lock (user 2026-12-10): 🔒 locked / 🔓 unlocked badge, screen only (the PDF has no toolbar)
+  const lockInfo = callbacks && callbacks.lockInfo ? callbacks.lockInfo() : null;
+  if (lockInfo && lockInfo.state !== 'none') {
+    const ok = lockInfo.state === 'locked';
+    toolbarRow.insertBefore(el('span', { 'data-elevlock': lockInfo.state, title: ok ? 'Design locked' + (lockInfo.at ? ' ' + String(lockInfo.at).slice(0, 10) : '') + ' — a change that alters the results asks first' : lockInfo.reasons.join('\n'),
+      style: { fontSize: '0.8rem', fontWeight: 600, padding: '2px 8px', borderRadius: '10px', marginRight: '0.5rem', alignSelf: 'center',
+        color: ok ? 'var(--pass, #15803d)' : 'var(--fail)', border: '1px solid ' + (ok ? 'var(--pass, #15803d)' : 'var(--fail)') } },
+      ok ? '🔒 Locked' : '🔓 Unlocked'), toolbarRow.firstChild);
+  }
   svgContainer.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return; // plain wheel scrolls
     e.preventDefault();

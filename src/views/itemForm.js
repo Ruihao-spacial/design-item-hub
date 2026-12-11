@@ -3,10 +3,12 @@ import { saveItem, getItem } from '../db.js';
 import { getModule } from '../modules/registry.js';
 import { exportItemPdf } from '../pdf.js';
 import { validateEngineeringInputs } from '../validation.js';
-import { currentOutputs, linkChanges, applyLinkUpdates } from '../results.js';
+import { currentOutputs, linkChanges, linkProblems, applyLinkUpdates, withResultsCache } from '../results.js';
+import { refIdOf } from '../linkResolve.js';
 
-// Refs for saving, read fresh from the database (same rules as refsFromItems: many / from 'inputs')
-async function resolveRefs(mod, inputs) {
+// Refs for saving, read fresh from the database (same rules as refsFromItems: many / from 'inputs' / reverse —
+// a reverse ref finds the item that links this one in the project's items, user 2026-12-10)
+async function resolveRefs(mod, inputs, selfId, items) {
   const resolvedRefs = {};
   if (mod.refs && mod.refs.length && inputs && inputs.refs) {
     const one = async (ref, id) => {
@@ -22,7 +24,7 @@ async function resolveRefs(mod, inputs) {
       } catch (e) { return undefined; }
     };
     for (const ref of mod.refs) {
-      const v = inputs.refs[ref.key];
+      const v = ref.reverse ? refIdOf(ref, Array.isArray(inputs.refs[ref.key]) ? inputs.refs[ref.key][0] : inputs.refs[ref.key], selfId, items) : inputs.refs[ref.key];
       if (ref.many) {
         const list = [];
         for (const id of (Array.isArray(v) ? v : v ? [v] : [])) { const x = await one(ref, id); if (x !== undefined) list.push({ id, ...x }); }
@@ -43,7 +45,7 @@ function withCurrentResults(mod, item, projectItems) {
   return { ...item, outputs: currentOutputs(mod, item, projectItems) };
 }
 
-export async function renderItemForm(container, state, { moduleId, itemId, onBack, onSaved }) {
+export async function renderItemForm(container, state, { moduleId, itemId, onBack, onSaved, onOpenItem }) {
   clearEl(container);
   const p = state.currentProject;
   if (!p) { onBack(); return; }
@@ -57,6 +59,8 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
     if (!mod) { onBack(); return; }
   } else {
     item = await getItem(itemId);
+    // left while the item was loading (e.g. "Projects" clicked): do not draw over the page now shown (2026-12-10)
+    if (state.view !== 'item-form' || (state._itemId || null) !== itemId) return;
     if (!item) { onBack(); return; }
     mod = getModule(item.type);
     if (!mod) { onBack(); return; }
@@ -124,11 +128,81 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
   }
 
   // Linked values that changed in upstream items: list them, offer Update (fills the form, not saved) / Dismiss
+  // Linked-load problems of this item as saved (a DA takes seconds): kept until the item is saved / updated again.
+  // SWD's design lock breaks on them (user 2026-12-10).
+  // One results cache for the form, kept until this item is saved again (a linked DA is calculated once, not once per
+  // panel / tab / edit). The other items do not change while the form is open; this one only on save.
+  let formResults = { self: undefined, map: null };
+  const formPass = fn => {
+    const self = (state.items || []).find(x => x.id === state._itemId) || null;
+    if (!formResults.map || formResults.self !== self) formResults = { self, map: new Map() };
+    return withResultsCache(fn, formResults.map);
+  };
+  let problemsCache = null;
+  formHooks.linkProblems = () => {
+    if (isNew || !item) return [];
+    if (problemsCache && problemsCache.item === item && problemsCache.items === state.items) return problemsCache.out;
+    const out = formPass(() => linkProblems(mod, item, state.items || []));
+    problemsCache = { item, items: state.items, out };
+    return out;
+  };
+
+  // Red panel (user 2026-12-10): linked loads that are not current — held / plan errors upstream / not updated
+  const problemNotice = el('div', { className: 'panel', hidden: true, 'data-linkproblems': '1', style: { marginBottom: '0.75rem', borderColor: 'var(--fail)', borderWidth: '2px' } });
+  container.appendChild(problemNotice);
   const linkNotice = el('div', { className: 'panel', hidden: true, style: { marginBottom: '0.75rem', borderColor: 'var(--stale)' } });
   container.appendChild(linkNotice);
-  function renderLinkNotice() {
+  function updateFromLinks() {
+    item = { ...item, inputs: applyLinkUpdates(mod, item.inputs, state.items || [], item.id) };
+    linkNotice.hidden = true;
+    renderModuleForm(item.inputs);
+    markDirty();
+    renderProblemNotice(true);
+    showToast('Linked values updated — review, then Calculate & Save.', 'success');
+  }
+  // afterUpdate: the form holds updated values that are not saved yet — only the DA items that fail still apply.
+  // Lists, one row each (user 2026-12-10). A DA that fails is fixed in the DA: its own button opens it; Update only
+  // applies loads of DA items that pass.
+  function renderProblemNotice(afterUpdate) {
+    clearEl(problemNotice);
+    let problems = formHooks.linkProblems();
+    if (afterUpdate) problems = problems.filter(p => p.kind !== 'notUpdated');
+    problemNotice.hidden = !problems.length;
+    if (!problems.length) return;
+    const body = el('div', { className: 'panel-body', style: { fontSize: '0.85rem' } },
+      el('div', { style: { fontWeight: '700', color: 'var(--fail)', marginBottom: '0.35rem' } }, '✖ Line loads from Diaphragm Analysis are not current'));
+    const ul = (rows, style) => el('ul', { style: { margin: '0.15rem 0 0.35rem', paddingLeft: '1.4rem', ...(style || {}) } }, ...rows.map(r => el('li', null, r)));
+    const LIMIT = 6;
+    for (const p of problems) {
+      const sec = el('div', { 'data-problem': p.kind, style: { marginTop: '0.5rem' } });
+      if (p.kind === 'daFails') {
+        sec.appendChild(el('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' } },
+          el('span', { style: { fontWeight: '600', color: 'var(--fail)' } }, p.source + ' does not pass — fix it there first'),
+          onOpenItem ? el('button', { className: 'btn btn-sm btn-primary', type: 'button', onClick() { onOpenItem(p.sourceId); } }, 'Open ' + p.source) : null));
+        const shown = p.failures.slice(0, LIMIT);
+        sec.appendChild(ul(shown.map(f => '✗ ' + f).concat(p.failures.length > LIMIT ? ['… ' + (p.failures.length - LIMIT) + ' more (its Checks tab)'] : []), { color: 'var(--fail)' }));
+        for (const h of p.held) { sec.appendChild(el('div', { style: { marginTop: '0.25rem' } }, h.title)); sec.appendChild(ul(h.rows, { fontFamily: 'var(--font-mono, monospace)', fontSize: '0.8rem' })); }
+        if (p.pending.length) sec.appendChild(el('div', { style: { color: 'var(--ink-secondary)', fontSize: '0.8rem' } },
+          p.pending.length + ' other line load' + (p.pending.length !== 1 ? 's' : '') + ' changed there; they are updated once it passes.'));
+      } else {
+        sec.appendChild(el('div', { style: { fontWeight: '600' } }, p.source + ' — line loads changed, not updated here:'));
+        sec.appendChild(ul(p.pending, { fontFamily: 'var(--font-mono, monospace)', fontSize: '0.8rem' }));
+      }
+      body.appendChild(sec);
+    }
+    if (problems.some(p => p.kind === 'notUpdated')) {
+      body.appendChild(el('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap' } },
+        el('button', { className: 'btn btn-sm btn-primary', type: 'button', onClick: updateFromLinks }, 'Update from linked items'),
+        el('span', { style: { fontSize: '0.78rem', color: 'var(--ink-secondary)' } }, 'Takes the loads of the Diaphragm Analysis items that pass. An item that does not pass is fixed there first.')));
+    }
+    problemNotice.appendChild(body);
+  }
+  function renderLinkNotice() { formPass(renderLinkNotices); }
+  function renderLinkNotices() {
     clearEl(linkNotice);
-    const changes = isNew ? [] : linkChanges(mod, item, state.items || []);
+    renderProblemNotice();
+    // DA line loads are listed in the red panel above (daLoad)
+    const changes = isNew ? [] : linkChanges(mod, item, state.items || []).filter(c => !c.daLoad);
     linkNotice.hidden = !changes.length;
     if (!changes.length) return;
     const fmt = (v) => v == null || v === '' ? '—' : String(v);
@@ -142,13 +216,7 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
         c.missing ? c.label : c.label + '  ' + fmt(c.from) + ' → ' + fmt(c.to))));
     }
     body.appendChild(el('div', { style: { display: 'flex', gap: '0.5rem', marginTop: '0.5rem' } },
-      el('button', { className: 'btn btn-sm btn-primary', type: 'button', onClick() {
-        item = { ...item, inputs: applyLinkUpdates(mod, item.inputs, state.items || [], item.id) };
-        linkNotice.hidden = true;
-        renderModuleForm(item.inputs);
-        markDirty();
-        showToast('Linked values updated — review, then Calculate & Save.', 'success');
-      } }, 'Update from linked items'),
+      el('button', { className: 'btn btn-sm btn-primary', type: 'button', onClick: updateFromLinks }, 'Update from linked items'),
       el('button', { className: 'btn btn-sm btn-ghost', type: 'button', onClick() { linkNotice.hidden = true; } }, 'Dismiss')));
     linkNotice.appendChild(body);
   }
@@ -205,6 +273,20 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
 
   const projectItems = state.items || [];
   formHooks.itemId = state._itemId || null; // a module can leave its own item out of a list of project items
+  // Results of another project item as they are now (recalculated from the saved items; user 2026-12-10: SWD reads its
+  // linked DA items this way — no "open and save them once"). Kept until this item is saved again: a DA takes seconds,
+  // so it is never recalculated per edit.
+  const currentCache = new Map();
+  formHooks.currentOutputsOf = (other) => {
+    const otherMod = other && getModule(other.type);
+    if (!otherMod) return other ? other.outputs || null : null;
+    const selfSaved = (state.items || []).find(x => x.id === state._itemId) || null;
+    const hit = currentCache.get(other.id);
+    if (hit && hit.self === selfSaved && hit.other === other) return hit.out;
+    const out = formPass(() => currentOutputs(otherMod, other, state.items || [])) || other.outputs || null;
+    currentCache.set(other.id, { self: selfSaved, other, out });
+    return out;
+  };
 
   function renderModuleForm(formInputs) {
     clearEl(formBody);
@@ -216,7 +298,7 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
         showToast(`Complete the calculation before saving: ${visibleErrors}${remainder}`, 'error');
         return;
       }
-      const resolvedRefs = await resolveRefs(mod, inputs);
+      const resolvedRefs = await resolveRefs(mod, inputs, state._itemId || null, state.items || []);
       try {
         const savedId = await saveItem({ itemId: state._itemId, projectNumber: p.projectNumber, module: mod, inputs, resolvedRefs, customName });
         showToast(isNew ? 'Calculation saved.' : 'Calculation updated.', 'success');

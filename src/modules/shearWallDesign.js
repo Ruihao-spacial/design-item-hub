@@ -1,4 +1,4 @@
-import { el, clearEl, numOrBlank, sameNumber } from '../utils.js';
+import { el, clearEl, numOrBlank, sameNumber, showToast } from '../utils.js';
 import {
   resetIds, resetWallNum, resetElementNums, defaultInputs,
   newLevel, newWallDLType, newLine, newWallId, nextWallMark,
@@ -6,6 +6,9 @@ import {
 } from './shearWallTypes.js';
 import { calcAll, CALC_VERSION, DISTRIBUTION_METHODS, lineDistribution, lineDriftMode, DEFAULT_OMEGA0, omega0Of, windLimitDen, transferOn, endsAtFloorIds } from './shearWallCalc.js';
 import { renderElevation, renderElevationForPdf, pdfElevationAspect, planPdfElevation, pdfElevationPartSize, setElevationPlan, setElevationTransfer } from './shearWallElevation.js';
+import { daLinkProblems, daSourceFails } from './shearWallDaStatus.js';
+import { pinDesign, designHash, newDesignLock, lockState, unpinAll, overrideCount, lineHash, newLineLock, lineLockState, lineLocks } from './shearWallPin.js';
+import { gridChoicesForDir, lineFromGrid } from './shearWallPlanLink.js';
 import { planLinkOn, sourcesWithPlan, defaultSourceId, adoptPlanLink, dropPlanLink, planLinkStale, refreshPlanLink, planViewOf, moveLineStart, originsBySource, planLineLength, syncLineLength } from './shearWallPlanLink.js';
 import { NAILING_TABLE, SHEATHING_TYPES, FOOTNOTE_10_NOTE, sheathingLabel } from './shearWallNailing.js';
 import { renderHardwareTab as renderHardwareTabView, hardwareAppendixSections } from './shearWallHardwareTab.js';
@@ -16,7 +19,7 @@ import { WSWH_NOTES, SSWH_NOTES, WSWH_FC, conditionLabel, lateralDeferred, DEFER
 const famOf = (w) => (w && w.wswh && w.wswh.family) || 'WSWH';
 const lineFamilies = (ln) => [...new Set(ln.perLevel.flatMap(pl => pl.walls.filter(w => w.method === 'wswh').map(famOf)))];
 const famTitle = (fams) => 'Strong-Wall ' + (fams.length ? fams.join(' / ') : 'WSWH');
-import { assemblyLoads, assemblyPsf } from './shearWallGravity.js';
+import { assemblyLoads, assemblyPsf, assemblyDead } from './shearWallGravity.js';
 import { comboDefs, loadCaseRows, lcRef } from './shearWallCombos.js';
 import { rich } from '../richText.js';
 import { evaluateCase, fmtValue } from './shearWallVerify.js';
@@ -27,6 +30,8 @@ import { wallDefinitionRows, capacityRows, nailingTraceRows, cornerOverturningRo
 const BASE_SHEAR_FIELDS = [['sds', 'Sds'], ['cd', 'Cd'], ['ie', 'Ie'], ['riskCategory', 'Risk Category'], ['omega0', 'Ω₀'], ['seismicDesignCategory', 'SDC']];
 // Line loads from linked Diaphragm Analysis items: [{ entry, key: 'seismic' | 'wind', value, label }] for every
 // level / line the items give a force for (matched by level name and by this item's direction / line ids).
+const r4 = v => Math.round((Number(v) || 0) * 1e4) / 1e4;
+
 function diaphragmLoadValues(inputs, sources, create = false) {
   const out = [];
   for (const src of sources || []) {
@@ -42,8 +47,9 @@ function diaphragmLoadValues(inputs, sources, create = false) {
         if (create) { if (!line.levelLoads) line.levelLoads = {}; line.levelLoads[lvl.id] = entry; } // only Update writes
       }
       const where = (dir.name || '?') + ' ' + (line.name || '?') + ' @ ' + (lvl.name || '?');
-      if (Number.isFinite(lf.E)) out.push({ entry, key: 'seismic', value: Math.round(lf.E * 1e4) / 1e4, label: where + ' 1.0E (kip)' });
-      if (Number.isFinite(lf.W)) out.push({ entry, key: 'wind', value: Math.round(lf.W * 1e4) / 1e4, label: where + ' 1.0W (kip)' });
+      const at = { sourceId: src.id, lineId: line.id, levelName: lvl.name || '', dirName: dir.name || '', lineName: line.name || '' };
+      if (Number.isFinite(lf.E)) out.push({ entry, key: 'seismic', value: Math.round(lf.E * 1e4) / 1e4, label: where + ' 1.0E (kip)', ...at });
+      if (Number.isFinite(lf.W)) out.push({ entry, key: 'wind', value: Math.round(lf.W * 1e4) / 1e4, label: where + ' 1.0W (kip)', ...at });
     }
   }
   return out;
@@ -82,7 +88,11 @@ export const shearWallDesign = {
     // source — the copied values go into line.levelLoads like typed ones; the calc is unchanged.
     { key: 'diaphragmSources', label: 'Diaphragm Analysis', sourceType: 'diaphragm_analysis', many: true,
       // planGrids / planLines (user 2026-11-05): read only by the grid link (shearWallPlanLink.js), after "Adopt plan grids"
-      extract: (outputs) => ({ level: outputs.level, lineForces: outputs.lineForces || [], planGrids: outputs.planGrids || null, gridsFrom: outputs.gridsFrom || null,
+      // planErrors / failures (user 2026-12-10): a DA that does not pass (plan errors, a failed check) — linkProblems
+      // lists them, Update skips its loads until it passes
+      extract: (outputs) => ({ level: outputs.level, lineForces: outputs.lineForces || [], planErrors: (outputs.errors || []).length,
+        failures: [...(outputs.errors || []).map(e => e.msg), ...(outputs.checks || []).filter(c => !c.ok && !c.warn).map(c => c.msg)],
+        planGrids: outputs.planGrids || null, gridsFrom: outputs.gridsFrom || null,
         planLines: (outputs.wallLink && outputs.wallLink.lines) || [] }) },
   ],
   fields: [],
@@ -111,17 +121,48 @@ export const shearWallDesign = {
           if (!sameNumber(parseFloat(ld[c]) || 0, v[c], 0.005)) out.push({ refKey: 'flatLoadSource', label: where + ' (' + (asm.name || 'assembly') + ') ' + c + unit, from: ld[c] || 0, to: v[c] });
         }
       }
+      // wall dead load types linked to an assembly (user 2026-12-10): psf = its dead load
+      for (const t of inputs.wallDLTypes || []) {
+        if (!t.assemblyId) continue;
+        const asm = tabs.find(a => a.id === t.assemblyId);
+        const where = 'Wall DL type ' + (t.name || '?');
+        if (!asm) { out.push({ refKey: 'flatLoadSource', label: where + ' — assembly no longer in Flat Load', from: t.psf, to: null, missing: true }); continue; }
+        const v = r4(assemblyDead(asm));
+        if (!sameNumber(parseFloat(t.psf) || 0, v, 0.005)) out.push({ refKey: 'flatLoadSource', label: where + ' (' + (asm.name || 'assembly') + ') psf', from: t.psf || 0, to: v });
+      }
     }
     for (const c of diaphragmLoadValues(inputs, linked.diaphragmSources)) {
-      if (!sameNumber(parseFloat(c.entry[c.key]) || 0, c.value, 0.00005)) out.push({ refKey: 'diaphragmSources', label: c.label, from: c.entry[c.key] || 0, to: c.value });
+      // daLoad: a DA line load (linkProblems lists it as "not updated", user 2026-12-10)
+      if (!sameNumber(parseFloat(c.entry[c.key]) || 0, c.value, 0.00005)) out.push({ refKey: 'diaphragmSources', label: c.label, from: c.entry[c.key] || 0, to: c.value, daLoad: true, sourceId: c.sourceId, lineId: c.lineId });
     }
     // grid link (only after "Adopt plan grids"): the copy of the plan grids / diaphragm stretches is out of date
     if (planLinkStale(inputs, linked.diaphragmSources)) out.push({ refKey: 'diaphragmSources', label: 'Plan grids and diaphragm stretches (grid link)', from: 'copy', to: 'changed in Diaphragm Analysis' });
     return out;
   },
 
+  // Project list (user 2026-12-10): 🔒 locked / 🔓 lock broken (with why) — null when the design was never locked
+  lockBadge(inputs, outputs, problems) {
+    const ls = lockState(inputs || {}, outputs, problems);
+    if (ls.state !== 'none') return ls.state === 'locked' ? { text: '🔒 Locked', fail: false, tip: 'Design locked' + (ls.at ? ' ' + String(ls.at).slice(0, 10) : '') }
+      : { text: '🔓 Lock broken', fail: true, tip: ls.reasons.join('\n') };
+    // line locks only (user 2026-12-10)
+    const ll = lineLocks(inputs || {}, outputs, problems);
+    if (!ll.length) return null;
+    const broken = ll.filter(x => x.state === 'broken');
+    const name = x => 'line ' + (x.line.name || x.line.id);
+    return broken.length ? { text: '🔓 Line lock broken', fail: true, tip: broken.map(x => name(x) + ': ' + x.reasons.join('; ')).join('\n') }
+      : { text: '🔒 ' + ll.length + ' line' + (ll.length !== 1 ? 's' : '') + ' locked', fail: false, tip: 'Locked: ' + ll.map(name).join(', ') };
+  },
+
+  // Line loads from DA that are not current: held / plan errors / not updated (shearWallDaStatus.js, user 2026-12-10)
+  linkProblems(inputs, linked, changes, nameOf) {
+    return daLinkProblems(inputs, linked.diaphragmSources, changes, nameOf);
+  },
+
   applyLinks(inputs, linked) {
-    for (const c of diaphragmLoadValues(inputs, linked.diaphragmSources, true)) c.entry[c.key] = String(c.value);
+    // a DA that does not pass is fixed there, not here (user 2026-12-10): its loads wait until it passes
+    const passing = (linked.diaphragmSources || []).filter(src => !daSourceFails(src));
+    for (const c of diaphragmLoadValues(inputs, passing, true)) c.entry[c.key] = String(c.value);
     refreshPlanLink(inputs, linked.diaphragmSources); // grid link only (no-op otherwise)
     const bs = linked.baseShearSource;
     if (bs) for (const [k] of BASE_SHEAR_FIELDS) if (bs[k] != null) inputs[k] = String(bs[k]);
@@ -132,6 +173,10 @@ export const shearWallDesign = {
         if (!asm) continue; // missing assemblies are left for the engineer
         const v = ld.perArea ? assemblyPsf(asm) : assemblyLoads(asm, ld.trib);
         ld.D = String(v.D); ld.L = v.L ? String(v.L) : ''; ld.Lr = v.Lr ? String(v.Lr) : '';
+      }
+      for (const t of inputs.wallDLTypes || []) {
+        const asm = t.assemblyId && tabs.find(a => a.id === t.assemblyId);
+        if (asm) t.psf = String(r4(assemblyDead(asm))); // missing assemblies are left for the engineer
       }
     }
     return inputs;
@@ -177,6 +222,7 @@ export const shearWallDesign = {
     const hardwareView = { species: null, wswhLoad: 'S' }; // Hardware tab toggles (not saved)
 
     function notifyChange() {
+      if (lockGuard()) return; // locked: the engineer decides first (unlock and keep, or undo)
       if (onInputChange) onInputChange();
       if (refreshLineResults) { clearTimeout(resultsTimer); resultsTimer = setTimeout(() => refreshLineResults && refreshLineResults(), 400); }
     }
@@ -186,6 +232,8 @@ export const shearWallDesign = {
       if (elevationHandle) { elevationHandle.destroy(); elevationHandle = null; }
       refreshLineResults = null;
 
+      refreshLockState();
+      const lock = renderLockBar();
       const tabBar = el('div', { style: { display: 'flex', gap: '2px', marginBottom: '1rem', borderBottom: '2px solid var(--border)', paddingBottom: '0' } });
 
       const tabBtn = (key, label) => {
@@ -202,6 +250,7 @@ export const shearWallDesign = {
       }
       tabBar.appendChild(tabBtn('hardware', 'Hardware'));
       if (inputs.verification) tabBar.appendChild(tabBtn('verification', 'Verification ' + (inputs.verification.id || '')));
+      tabBar.appendChild(lock.chip); // design lock, right end of the tab row
       container.appendChild(tabBar);
 
       const body = el('div');
@@ -225,6 +274,148 @@ export const shearWallDesign = {
         el('div', { style: { display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '0.5rem' } },
           el('button', { className: 'btn btn-primary', type: 'button', onClick() { onSave(inputs); } }, 'Calculate & Save')),
       ));
+    }
+
+    // === Design lock and line locks (user 2026-12-10, shearWallPin.js) ===
+    // The design lock (chip at the right end of the top tab row) covers every line; a line lock (chip at the right end of
+    // that line's tab row) covers one line. A change that alters locked results asks first (unlock and keep, or undo); a
+    // linked DA that changed or fails breaks the locks it touches at once. Confirms happen in place; messages are toasts.
+    let lockAsk = null;            // inline confirm: { scope: 'all' | lineId, kind: 'pin' | 'auto', res }
+    let guardSnapshot = null;      // the definition while some lock holds (Undo restores it)
+    let intact = { all: false, lines: [] }; // the locks that held at the last render
+    let lockModalOpen = false;
+    let lastOut = null;            // results of the last render (lock states)
+    const clone = x => JSON.parse(JSON.stringify(x));
+    const daProblemsNow = () => (hooks && hooks.linkProblems ? hooks.linkProblems() || [] : []);
+    const calcNow = () => { try { return calcAll(clone(inputs)); } catch (e) { return null; } };
+    const allLines = () => (inputs.directions || []).flatMap(d => d.lines || []);
+    const lineById = id => allLines().find(l => l.id === id) || null;
+    function setInputs(next) { for (const k of Object.keys(inputs)) if (!(k in next)) delete inputs[k]; Object.assign(inputs, next); }
+    // called by renderAll: lock states of this render and the snapshot Undo goes back to
+    function refreshLockState() {
+      lastOut = (inputs.designLock || allLines().some(l => l.designLock)) ? calcNow() : null;
+      const probs = lastOut ? daProblemsNow() : [];
+      intact = { all: !!inputs.designLock && lockState(inputs, lastOut, probs).state === 'locked',
+        lines: allLines().filter(l => l.designLock && lineLockState(l, lastOut, probs).state === 'locked').map(l => l.id) };
+      if (!lockModalOpen) guardSnapshot = intact.all || intact.lines.length ? clone(inputs) : null;
+    }
+    const stateOf = (line) => (line ? lineLockState(line, lastOut, daProblemsNow()) : lockState(inputs, lastOut, daProblemsNow()));
+    // elevation badge of a line: its own lock, else the design lock
+    const lockInfoFor = (line) => (line && line.designLock ? { ...stateOf(line), line: true } : inputs.designLock ? stateOf(null) : { state: 'none', reasons: [] });
+
+    // notifyChange guard: true = the change waits for the engineer's answer (modal)
+    function lockGuard() {
+      if (!guardSnapshot || lockModalOpen) return false;
+      const out = calcNow();
+      const breaks = [];
+      if (intact.all && inputs.designLock && (!out || designHash(out) !== inputs.designLock.fp)) breaks.push({ scope: 'all', label: 'the design' });
+      for (const id of intact.lines) {
+        const l = lineById(id);
+        if (l && l.designLock && (!out || lineHash(out, id) !== l.designLock.fp)) breaks.push({ scope: id, label: 'line ' + (l.name || id) });
+      }
+      if (!breaks.length) { guardSnapshot = clone(inputs); return false; } // notes, reviews …: Undo keeps them
+      showUnlockModal(breaks);
+      return true;
+    }
+    function showUnlockModal(breaks) {
+      if (typeof document === 'undefined' || !document.body) return;
+      lockModalOpen = true;
+      const close = () => { lockModalOpen = false; backdrop.remove(); };
+      const names = breaks.map(b => b.label).join(' and ');
+      const backdrop = el('div', { className: 'modal-backdrop', 'data-unlockmodal': '1' });
+      backdrop.appendChild(el('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true' },
+        el('div', { className: 'modal-header' }, el('h3', null, '🔒 ' + names.charAt(0).toUpperCase() + names.slice(1) + (breaks.length > 1 ? ' are' : ' is') + ' locked')),
+        el('div', { className: 'modal-body' }, el('p', null, 'This change alters the results of ' + names + ' — ' + (breaks.length > 1 ? 'they' : 'it') + ' will be unlocked.'),
+          el('p', { style: { fontSize: '0.85rem', color: 'var(--ink-secondary)' } }, 'Undo puts the definition back as it was when locked.')),
+        el('div', { className: 'modal-footer' },
+          el('button', { className: 'btn btn-ghost', type: 'button', 'data-unlockundo': '1', onClick() {
+            close(); setInputs(clone(guardSnapshot)); showToast('Change undone — still locked.', 'success'); renderAll();
+          } }, 'Undo'),
+          el('button', { className: 'btn btn-primary', type: 'button', 'data-unlockkeep': '1', onClick() {
+            close();
+            for (const b of breaks) { if (b.scope === 'all') delete inputs.designLock; else { const l = lineById(b.scope); if (l) delete l.designLock; } }
+            showToast(names.charAt(0).toUpperCase() + names.slice(1) + ' unlocked — your change is kept.', 'success');
+            if (onInputChange) onInputChange(); renderAll();
+          } }, 'Unlock and keep the change'))));
+      document.body.appendChild(backdrop);
+    }
+
+    // The lock chip: line = null → the design lock (top tab row); a line → that line's lock (its tab row).
+    // data-* names: the design chip data-lockbar / data-pinstart …, a line chip data-linelock / data-linepinstart …
+    function renderLockBar(line = null) {
+      const scope = line ? line.id : 'all';
+      const P = line ? 'data-line' : 'data-';
+      const ls = stateOf(line);
+      const who = line ? 'Line ' + (line.name || '') : '';
+      const color = ls.state === 'locked' ? 'var(--pass, #15803d)' : ls.state === 'broken' ? 'var(--fail)' : 'var(--ink-secondary)';
+      const chip = el('div', { [line ? 'data-linelock' : 'data-lockbar']: ls.state, style: { marginLeft: 'auto', display: 'flex', gap: '0.4rem', alignItems: 'center', alignSelf: 'center', fontSize: '0.8rem', paddingBottom: '2px', whiteSpace: 'nowrap' } });
+      const sm = (attrs, label) => el('button', { type: 'button', className: 'btn btn-sm', ...attrs }, label);
+      const toast = (text, bad) => showToast(text, bad ? 'error' : 'success');
+      const ask = lockAsk && lockAsk.scope === scope ? lockAsk : null;
+      const hasLock = line ? !!line.designLock : !!inputs.designLock;
+      if (!ask) {
+        chip.appendChild(el('span', { [P + 'lockstatus']: '1', style: { fontWeight: 700, color, cursor: 'help' },
+          title: ls.state === 'locked' ? 'Every pick' + (line ? ' of this line' : '') + ' is pinned; a change that alters ' + (line ? 'its' : 'the') + ' results asks first.'
+            : ls.state === 'broken' ? 'The lock no longer holds:\n• ' + ls.reasons.join('\n• ') : 'Pin & lock writes every automatic pick' + (line ? ' of this line' : '') + ' as an override and locks ' + (line ? 'the line' : 'the design') + '.' },
+          (ls.state === 'locked' ? '🔒 ' + (who ? who + ' locked' : 'Locked') + (ls.at ? ' ' + String(ls.at).slice(0, 10) : '')
+            : ls.state === 'broken' ? '🔓 ' + (who ? who + ' lock broken' : 'Lock broken') : '🔓 ' + (who ? who + ' not locked' : 'Not locked'))
+          + (!line && allLines().some(l => l.designLock) ? ' · 🔒 ' + allLines().filter(l => l.designLock).length + ' line' + (allLines().filter(l => l.designLock).length !== 1 ? 's' : '') : '')));
+        if (ls.state !== 'locked') chip.appendChild(sm({ className: 'btn btn-sm btn-primary', [P + 'pinstart']: '1', onClick() {
+          let res; try { res = pinDesign(inputs, calcAll(clone(inputs)), line ? line.id : null); } catch (e) { res = null; }
+          if (!res) { toast('Could not read the current picks.', true); return; }
+          lockAsk = { scope, kind: 'pin', res }; renderAll();
+        } }, (ls.state === 'broken' ? 'Pin & lock again' : line ? 'Pin & lock line' : 'Pin & lock') + '…'));
+        if (ls.state === 'broken') chip.appendChild(sm({ className: 'btn btn-sm btn-ghost', [P + 'lockremove']: '1', onClick() {
+          if (line) delete line.designLock; else delete inputs.designLock;
+          toast('Lock removed.'); if (onInputChange) onInputChange(); renderAll(); } }, 'Remove lock'));
+        // Unlock (user 2026-12-10): the lock goes, the pinned overrides stay. Top chip: every lock (design and lines).
+        const lineLocked = allLines().filter(l => l.designLock);
+        if (line ? ls.state === 'locked' : ls.state === 'locked' || lineLocked.length) chip.appendChild(sm({ className: 'btn btn-sm btn-ghost', [P + 'unlock']: '1',
+          title: line ? 'Remove the lock of this line; its pinned picks stay as overrides'
+            : 'Remove every lock (the design' + (lineLocked.length ? ' and ' + lineLocked.length + ' line' + (lineLocked.length !== 1 ? 's' : '') : '') + '); the pinned picks stay as overrides',
+          onClick() {
+            if (line) delete line.designLock; else { delete inputs.designLock; for (const l of allLines()) delete l.designLock; } // the locks now, not when drawn
+            toast(line ? 'Line ' + (line.name || '') + ' unlocked — its picks stay pinned.' : 'All unlocked — the picks stay pinned.');
+            if (onInputChange) onInputChange(); renderAll();
+          } }, line ? 'Unlock' : (ls.state === 'locked' && !lineLocked.length ? 'Unlock' : 'Unlock all')));
+        if (overrideCount(inputs, line ? line.id : null) || hasLock) chip.appendChild(sm({ [P + 'autostart']: '1', onClick() {
+          lockAsk = { scope, kind: 'auto', res: unpinAll(inputs, line ? line.id : null) }; renderAll(); } }, 'All to auto…'));
+      } else if (ask.kind === 'pin') {
+        const r = ask.res, c = r.counts;
+        const parts = [['nailing', c.nailing], ['holdowns / straps', c.holdowns], ['end posts', c.posts], ['Strong-Wall anchors', c.anchors], ['FTAO strap / jamb posts', c.ftao], ['isolated posts (HD + post)', c.supportPosts], ['beam supports', c.beamSupports]]
+          .filter(([, k]) => k).map(([k, v]) => k + ' ' + v);
+        chip.appendChild(el('span', { [P + 'lockask']: 'pin', style: { fontWeight: 600, cursor: 'help' },
+          title: (r.total ? 'Pins: ' + parts.join(', ') + '.' : 'Every pick is already an override.') + (r.skipped.length ? '\nNot pinned (one override field for different picks): ' + r.skipped.join('; ') : '') },
+          r.total ? 'Pin ' + r.total + ' picks & lock' + (line ? ' line' : '') + '?' : 'Lock ' + (line ? 'the line' : 'the design') + '?'));
+        chip.appendChild(sm({ className: 'btn btn-sm btn-primary', [P + 'pinconfirm']: '1', onClick() {
+          const res = ask.res; lockAsk = null;
+          const before = calcAll(clone(inputs)), after = calcAll(clone(res.inputs));
+          if (designHash(after) !== designHash(before)) { toast('Not pinned: the pinned design would differ from the current one (please report this).', true); renderAll(); return; }
+          if (line) {
+            setInputs(res.inputs);
+            const l = lineById(line.id); if (l) l.designLock = newLineLock(after, line.id);
+          } else setInputs({ ...res.inputs, designLock: newDesignLock(after) });
+          toast('Pinned ' + res.total + ' picks and locked' + (line ? ' line ' + (line.name || '') : '') + ' — same design values. Save to keep it.');
+          if (onInputChange) onInputChange(); renderAll();
+        } }, line ? 'Pin & lock line' : 'Pin & lock'));
+        chip.appendChild(sm({ className: 'btn btn-sm btn-ghost', [P + 'lockcancel']: '1', onClick() { lockAsk = null; renderAll(); } }, 'Cancel'));
+      } else {
+        const n = ask.res.cleared;
+        // a line back to auto changes the design too: the design lock goes with it
+        const unlocks = line ? (inputs.designLock ? ' & unlock (line and design)' : line.designLock ? ' & unlock' : '') : (inputs.designLock || allLines().some(l => l.designLock) ? ' & unlock' : '');
+        chip.appendChild(el('span', { [P + 'lockask']: 'auto', style: { fontWeight: 600, cursor: 'help' },
+          title: 'Every override' + (line ? ' of this line' : '') + ' goes back to Auto, including ones picked by hand' + (unlocks ? ', and the lock' + (unlocks.includes('and design') ? 's are' : ' is') + ' removed' : '') + '. The automatic picks may differ from what is drawn now.' },
+          n + ' override' + (n !== 1 ? 's' : '') + ' → Auto' + unlocks + '?'));
+        chip.appendChild(sm({ className: 'btn btn-sm btn-primary', [P + 'autoconfirm']: '1', onClick() {
+          const res = ask.res; lockAsk = null;
+          if (line) delete res.inputs.designLock; // the design changes with the line
+          setInputs(res.inputs);
+          toast(res.cleared + ' override' + (res.cleared !== 1 ? 's' : '') + ' back to Auto' + (line ? ' on line ' + (line.name || '') : '') + ' — not locked. Save to keep it.');
+          if (onInputChange) onInputChange(); renderAll();
+        } }, 'All to auto'));
+        chip.appendChild(sm({ className: 'btn btn-sm btn-ghost', [P + 'lockcancel']: '1', onClick() { lockAsk = null; renderAll(); } }, 'Cancel'));
+      }
+      return { chip, state: ls };
     }
 
     function renderSummaryTab() {
@@ -288,12 +479,28 @@ export const shearWallDesign = {
       sec.appendChild(renderWswhSettings());
 
       sec.appendChild(el('div', { style: { fontWeight: '500', fontSize: '0.85rem', marginBottom: '0.25rem' } }, 'Wall Dead Load Types'));
-      const wdtTbl = el('table', { className: 'dynamic-table', style: { fontSize: '0.85rem', maxWidth: '360px' } });
-      wdtTbl.appendChild(el('tr', null, el('th', null, 'Name'), el('th', null, 'PSF'), el('th', { className: 'row-actions' }, '')));
+      // Flat Load link (user 2026-12-10): a type may take its psf from a Flat Load assembly (the dead load; wall assemblies
+      // listed first) — the column shows only when a Flat Load item is linked (Gravity Loads above)
+      const asms = flatLoadAssemblies();
+      const WALL_TYPES = ['extWall', 'intWall'];
+      const asmOrder = [...asms.filter(a => WALL_TYPES.includes(a.type)), ...asms.filter(a => !WALL_TYPES.includes(a.type))];
+      const wdtTbl = el('table', { className: 'dynamic-table', style: { fontSize: '0.85rem', maxWidth: asms.length ? '640px' : '360px' } });
+      wdtTbl.appendChild(el('tr', null, el('th', null, 'Name'), asms.length ? el('th', null, 'Flat Load assembly') : null, el('th', null, 'PSF'), el('th', { className: 'row-actions' }, '')));
       (inputs.wallDLTypes || []).forEach((t, i) => {
+        const linkedAsm = t.assemblyId ? asms.find(a => a.id === t.assemblyId) : null;
+        const asmSel = !asms.length ? null : el('select', { className: 'form-select', 'data-wdtassembly': t.id, style: { width: '240px', fontSize: '0.8rem' }, onChange(e) {
+          if (e.target.value) { t.assemblyId = e.target.value; const a = asms.find(x => x.id === t.assemblyId); if (a) { t.psf = String(r4(assemblyDead(a))); if (!t.name) t.name = a.name || ''; } }
+          else delete t.assemblyId;
+          notifyChange(); renderAll();
+        } }, el('option', { value: '' }, '— typed —'),
+        ...asmOrder.map(a => el('option', { value: a.id, selected: a.id === t.assemblyId }, (a.name || 'Assembly') + ' — D ' + r4(assemblyDead(a)) + ' psf')),
+        ...(t.assemblyId && !linkedAsm ? [el('option', { value: t.assemblyId, selected: true }, '(no longer in Flat Load)')] : []));
         wdtTbl.appendChild(el('tr', null,
           el('td', null, el('input', { type: 'text', value: t.name || '', style: { width: '120px' }, onInput(e) { t.name = e.target.value; notifyChange(); } })),
-          el('td', null, el('input', { type: 'number', step: 'any', value: numOrBlank(t.psf), style: { width: '70px' }, onChange(e) { t.psf = e.target.value; notifyChange(); } })),
+          asmSel ? el('td', null, asmSel) : null,
+          el('td', null, el('input', { type: 'number', step: 'any', value: numOrBlank(t.psf), style: { width: '70px' }, disabled: !!linkedAsm,
+            title: linkedAsm ? 'From Flat Load: ' + (linkedAsm.name || 'assembly') + ' dead load (pick "— typed —" to enter it here)' : '',
+            onChange(e) { t.psf = e.target.value; notifyChange(); } })),
           el('td', { className: 'row-actions' }, el('button', { className: 'btn btn-ghost btn-sm', type: 'button',
             onClick() { inputs.wallDLTypes.splice(i, 1); notifyChange(); renderAll(); } }, '×')),
         ));
@@ -316,9 +523,9 @@ export const shearWallDesign = {
         // the strap table stored with the story above (floorClearSpan, items saved before the depth existed).
         const above = i > 0 ? inputs.levels[i - 1] : null;
         const spanCell = !above ? el('span', { className: 'mono', title: 'Top level: no floor plate above' }, '—')
-          : el('input', { type: 'number', step: 'any', min: '0', value: numOrBlank(lvl.floorPlateDepth), placeholder: '0',
+          : el('span', null, el('input', { type: 'number', step: 'any', min: '0', value: numOrBlank(lvl.floorPlateDepth), placeholder: '0',
             title: 'Blank = 0 (strap table of ' + (above.name || 'the level above') + ': ' + (above.floorClearSpan || '16') + '" clear span)',
-            style: { width: '70px' }, onChange(e) { lvl.floorPlateDepth = e.target.value; notifyChange(); } });
+            style: { width: '70px' }, onChange(e) { lvl.floorPlateDepth = e.target.value; notifyChange(); renderAll(); } }), depthBlankNote(lvl.floorPlateDepth));
         const ancSel = el('select', { className: 'form-select', style: { width: '90px', fontSize: '0.8rem' },
           onChange(e) { lvl.anchorageType = e.target.value; notifyChange(); } });
         if (isBottom) {
@@ -351,7 +558,7 @@ export const shearWallDesign = {
         el('td', { className: 'mono' }, '0.0'),
         el('td', null, el('input', { type: 'number', step: 'any', min: '0', value: numOrBlank(inputs.groundDepth), placeholder: '0',
           title: '1st FF to TOC (in): cripple wall or interior wall on a raised floor; usually 0', style: { width: '70px' },
-          onChange(e) { inputs.groundDepth = e.target.value; notifyChange(); } })),
+          onChange(e) { inputs.groundDepth = e.target.value; notifyChange(); renderAll(); } }), depthBlankNote(inputs.groundDepth)),
         el('td', null, ''), el('td', { className: 'row-actions' }, '')));
       sec.appendChild(lvlTbl);
       sec.appendChild(el('div', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '0.35rem', maxWidth: '760px' } },
@@ -399,23 +606,28 @@ export const shearWallDesign = {
     }
 
     // Strong-Wall WSWH project settings: foundation f'c (panel + anchor tables), SDC and dwelling type (anchor criteria)
+    // Foundation concrete strength (user 2026-12-10: no "WSWH" wording here) and the seismic design category the
+    // Strong-Wall anchor tables need; SDC comes from the linked Seismic Base Shear item when there is one
     function renderWswhSettings() {
       const box = el('div', { style: { marginBottom: '1rem' } });
-      const anySswh = (inputs.directions || []).some(d => (d.lines || []).some(l => (l.walls || []).some(w => w.systemType === 'sswh')));
-      box.appendChild(el('div', { className: 'section-header' }, anySswh ? 'Strong-Wall WSWH / SSWH (Simpson)' : 'Strong-Wall WSWH (Simpson)'));
+      box.appendChild(el('div', { className: 'section-header' }, 'Foundation concrete strength'));
       const row = el('div', { style: { display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end' } });
       const field = (label, input) => el('div', { className: 'form-group', style: { marginBottom: 0 } }, el('label', { className: 'form-label' }, label), input);
-      const fcSel = el('select', { className: 'form-select', style: { width: '110px' }, onChange(e) { inputs.wswhFc = e.target.value; notifyChange(); } });
+      const fcSel = el('select', { className: 'form-select', 'data-foundationfc': '1', style: { width: '110px' }, onChange(e) { inputs.wswhFc = e.target.value; notifyChange(); } });
       WSWH_FC.forEach(v => fcSel.appendChild(el('option', { value: v, selected: String(inputs.wswhFc || '2500') === v }, v + ' psi')));
-      const sdcSel = el('select', { className: 'form-select', style: { width: '80px' }, onChange(e) { inputs.seismicDesignCategory = e.target.value; notifyChange(); } });
+      const bsLinked = !!(inputs.refs || {}).baseShearSource;
+      const sdcSel = el('select', { className: 'form-select', 'data-sdc': bsLinked ? 'linked' : 'typed', style: { width: '80px' }, disabled: bsLinked,
+        title: bsLinked ? 'From the linked Seismic Base Shear item (a change there shows in the update notice)' : '',
+        onChange(e) { inputs.seismicDesignCategory = e.target.value; notifyChange(); } });
       ['', 'A', 'B', 'C', 'D', 'E', 'F'].forEach(v => sdcSel.appendChild(el('option', { value: v, selected: String(inputs.seismicDesignCategory || '') === v }, v || '—')));
       const det = el('input', { type: 'checkbox', checked: !!inputs.detachedOneTwoFamily, onChange(e) { inputs.detachedOneTwoFamily = e.target.checked; notifyChange(); } });
       row.appendChild(field("Foundation f'c", fcSel));
-      row.appendChild(field('SDC (anchor criteria)', sdcSel));
+      row.appendChild(field(bsLinked ? 'SDC (from Seismic Base Shear)' : 'SDC (anchor criteria)', sdcSel));
       row.appendChild(el('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem', paddingBottom: '0.4rem' } }, det, 'Detached one- / two-family dwelling'));
       box.appendChild(row);
       box.appendChild(el('div', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '0.35rem' } },
-        'Used by WSWH walls only. SDC is copied from the linked Base Shear item. Anchors (Table 06, cracked concrete): SDC A–B any row; SDC C seismic (E) rows unless a detached one- / two-family dwelling; SDC D–F (or blank) E rows. The lightest footing (smallest W, then embedment) that carries T is used.'));
+        'Used for the Simpson Strong-Wall panel anchors. ' + (bsLinked ? 'SDC comes from the linked Seismic Base Shear item. ' : 'Link a Seismic Base Shear item (Deflection & Drift) to take SDC from it. ')
+        + 'Anchors (Table 06, cracked concrete): SDC A–B any row; SDC C seismic (E) rows unless a detached one- / two-family dwelling; SDC D–F (or blank) E rows. The lightest footing (smallest W, then embedment) that carries T is used.'));
       return box;
     }
 
@@ -474,6 +686,39 @@ export const shearWallDesign = {
     }
 
     // Diaphragm Analysis items (one per level) that supply the line loads. Only written when one is ticked.
+    // A linked DA item's results as they are now (recalculated from the saved items, once per save) — from the item form
+    // (user 2026-12-10: no "open and save it once"); its stored results when the form gives no hook (tests, old callers)
+    function daOutputs(it) {
+      return hooks && hooks.currentOutputsOf ? hooks.currentOutputsOf(it) : (it && it.outputs) || null;
+    }
+    // New line from a plan grid (user 2026-12-10): the grids of the linked DA items (or the adopted copy) across this
+    // direction that no line uses yet; null when there are none (not linked / no grids)
+    function linkedDaSources() {
+      const ids = (inputs.refs || {}).diaphragmSources || [];
+      if (!ids.length) return [];
+      const ref = shearWallDesign.refs.find(r => r.key === 'diaphragmSources');
+      return diaphragmItems().filter(it => ids.includes(it.id)).map(it => ({ id: it.id, ...ref.extract(daOutputs(it) || {}),
+        gridsFrom: (((it.inputs || {}).refs || {}).gridSource) || null }));
+    }
+    function gridAddSelect(dir, after) {
+      if (!planLinkOn(inputs) && !((inputs.refs || {}).diaphragmSources || []).length) return null;
+      const { grids, total } = gridChoicesForDir(inputs, dir, planLinkOn(inputs) ? [] : linkedDaSources());
+      if (!total) return null;
+      // every grid across this direction already has a line: shown greyed so the picker is not missed
+      if (!grids.length) return el('select', { className: 'form-select', 'data-gridline': dir.id, disabled: true, style: { width: 'auto', fontSize: '0.8rem' },
+        title: 'Every grid across ' + (dir.name || 'this direction') + ' already has a line' }, el('option', { value: '' }, '+ ' + (dir.name || 'Line') + ' from grid… (all ' + total + ' grids used)'));
+      return el('select', { className: 'form-select', 'data-gridline': dir.id, style: { width: 'auto', fontSize: '0.8rem' },
+        title: 'Add a line on a grid of the Diaphragm Analysis plan: named after the grid' + (planLinkOn(inputs) ? ', its start and length from the grid' : ', its length from the grid'),
+        onChange(e) {
+          const g = grids.find(x => x.name === e.target.value);
+          if (!g) return;
+          const nw = lineFromGrid(inputs, newLine(''), g);
+          dir.lines.push(nw);
+          if (after) after(nw);
+          notifyChange(); renderAll();
+        } }, el('option', { value: '' }, '+ ' + (dir.name || 'Line') + ' from grid…'), ...grids.map(g => el('option', { value: g.name }, 'Grid ' + g.name)));
+    }
+
     function diaphragmItems() {
       return (projectItems || []).filter(it => (it.type === 'diaphragm_analysis' || it.type === 'transfer_diaphragm') && !it.archived);
     }
@@ -500,10 +745,13 @@ export const shearWallDesign = {
         } });
         box.appendChild(el('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem' } }, cb,
           (it.custom_name || it.customName || it.label || 'Diaphragm Analysis') + ' — level "' + (lvName || '?') + '"',
-          match ? null : el('span', { style: { color: 'var(--fail)' } }, ' (no level of this name here)')));
+          match ? null : el('span', { style: { color: 'var(--fail)' } }, ' (no level of this name here)'),
+          // a ticked DA that does not pass (user 2026-12-10): fixed there; its loads are not taken until it passes
+          ids.includes(it.id) && daSourceFails(shearWallDesign.refs.find(r => r.key === 'diaphragmSources').extract(daOutputs(it) || {}))
+            ? el('span', { 'data-dafails': '1', style: { color: 'var(--fail)', fontWeight: 600 } }, ' — does not pass: fix it there (its loads wait until it passes)') : null));
       }
       box.appendChild(el('div', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', marginTop: '0.25rem' } },
-        'Ticked: the 1.0E / 1.0W line loads of that level come from the Diaphragm Analysis item (greyed out below); a change there shows an update notice here. Lines and levels are matched by name.'));
+        'Ticked: the 1.0E / 1.0W line loads of that level come from the Diaphragm Analysis item (greyed out below), and that item takes its walls from this one — one tick links both ways. A change there shows an update notice here. Lines and levels are matched by name.'));
       if (ids.length || planLinkOn(inputs)) box.appendChild(renderPlanGridLink(items.filter(it => ids.includes(it.id))));
       if (ids.length && transferOn(inputs)) { const tb = renderTransferBalance(items.filter(it => ids.includes(it.id))); if (tb) box.appendChild(tb); }
       return box;
@@ -523,11 +771,12 @@ export const shearWallDesign = {
         const h = handed.filter(t => t.belowName === fl);
         const sumH = h.reduce((a, t) => a + (t.E || 0), 0);
         const da = ticked.find(it => String(((it.inputs || {}).level || {}).name || '').trim().toLowerCase() === String(fl).trim().toLowerCase());
-        const took = da && da.outputs && Array.isArray(da.outputs.transferIn) ? da.outputs.transferIn.filter(t => t.kind === 'E').reduce((a, t) => a + (t.V || 0), 0) : null;
+        const daOut = da ? daOutputs(da) : null;
+        const took = daOut && Array.isArray(daOut.transferIn) ? daOut.transferIn.filter(t => t.kind === 'E').reduce((a, t) => a + (t.V || 0), 0) : null;
         const ok = took !== null && Math.abs(took - sumH) <= Math.max(0.005, 0.001 * Math.abs(sumH));
         box.appendChild(el('div', { style: { color: took === null ? 'var(--warn, #b45309)' : ok ? 'var(--ink-secondary)' : 'var(--fail)' } },
           fl + ': handed over ' + sumH.toFixed(2) + ' k (lines ' + [...new Set(h.map(t => t.line))].join(', ') + ') · '
-          + (took === null ? 'no ticked Diaphragm Analysis item of level "' + fl + '" took it yet (open and save it)' : (da.custom_name || da.customName || da.label || 'Diaphragm Analysis') + ' took ' + took.toFixed(2) + ' k ' + (ok ? '✓' : '✗ — open and save it so it uses the current story shears'))));
+          + (took === null ? 'no ticked Diaphragm Analysis item of level "' + fl + '" takes it' : (da.custom_name || da.customName || da.label || 'Diaphragm Analysis') + ' took ' + took.toFixed(2) + ' k ' + (ok ? '✓' : '✗ — check that item (its walls above / collectors)'))));
       }
       return box;
     }
@@ -537,8 +786,8 @@ export const shearWallDesign = {
     function renderPlanGridLink(ticked) {
       const ref = shearWallDesign.refs.find(r => r.key === 'diaphragmSources');
       // gridsFrom: the DA item whose grids this one uses (shared grids), from its definition (also for items saved before)
-      const sources = sourcesWithPlan(ticked.map(it => ({ id: it.id, name: it.custom_name || it.customName || it.label || 'Diaphragm Analysis', ...ref.extract(it.outputs || {}),
-        gridsFrom: (((it.inputs || {}).refs || {}).gridSource) || (it.outputs || {}).gridsFrom || null })));
+      const sources = sourcesWithPlan(ticked.map(it => { const o = daOutputs(it) || {}; return { id: it.id, name: it.custom_name || it.customName || it.label || 'Diaphragm Analysis', ...ref.extract(o),
+        gridsFrom: (((it.inputs || {}).refs || {}).gridSource) || o.gridsFrom || null }; }));
       // levels that share one grid are one choice: the owner, named with the levels that use its grids
       const choices = sources.filter(s => !sources.some(o => o.id === s.gridsFrom))
         .map(s => ({ ...s, users: sources.filter(o => o.gridsFrom === s.id) }));
@@ -547,7 +796,7 @@ export const shearWallDesign = {
       box.appendChild(el('div', { style: { fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem' } }, 'Plan grids (grid link with Diaphragm Analysis)'));
       const note = t => el('div', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', marginTop: '0.25rem' } }, t);
       if (!planLinkOn(inputs)) {
-        if (!sources.length) { box.appendChild(note('The ticked Diaphragm Analysis items have no grids yet (open and save them once).')); return box; }
+        if (!sources.length) { box.appendChild(note('The ticked Diaphragm Analysis items have no grids yet — draw them there first.')); return box; }
         let pick = defaultSourceId(inputs, sources);
         if (!choices.some(c => c.id === pick)) pick = choices.length ? choices[0].id : pick;
         const sel = choices.length > 1
@@ -570,7 +819,7 @@ export const shearWallDesign = {
         if (off.length) differ.push((line.name || '?') + ': ' + off.map(o => o.level + ' ' + o.origin).join(', ') + ' (start here ' + start + ')');
       }
       if (differ.length) box.appendChild(el('div', { style: { fontSize: '0.78rem', color: 'var(--warn, #b45309)', marginTop: '0.25rem' } },
-        'Diaphragm Analysis still shows another start for: ' + differ.join('; ') + ' — open and save those items to take the start from here.'));
+        'Diaphragm Analysis still shows another start for: ' + differ.join('; ') + ' — save this item so Diaphragm Analysis takes the start from here.'));
       box.appendChild(el('button', { type: 'button', className: 'btn btn-ghost btn-sm', style: { marginTop: '0.35rem' }, 'data-dropgrids': '1',
         onClick() { dropPlanLink(inputs); notifyChange(); renderAll(); } }, 'Remove grid link'));
       box.appendChild(note('Remove: the copy and the line starts are deleted; positions stay as they are (Diaphragm Analysis goes back to its own line origins).'));
@@ -626,6 +875,8 @@ export const shearWallDesign = {
         addBtns.appendChild(el('button', { className: 'btn btn-sm', type: 'button',
           onClick() { dir.lines.push(newLine('')); notifyChange(); renderAll(); } },
           '+ ' + (dir.name || 'Direction') + ' Line'));
+        const gs = gridAddSelect(dir);
+        if (gs) addBtns.appendChild(gs);
       }
       wrapper.appendChild(addBtns);
       return wrapper;
@@ -648,7 +899,9 @@ export const shearWallDesign = {
 
       if (dir.lines.length === 0) {
         sec.appendChild(el('div', { className: 'empty-state', style: { padding: '2rem', textAlign: 'center' } }, 'No gridlines yet. Add one from the Summary tab or below.'));
-        sec.appendChild(el('button', { className: 'btn btn-sm', type: 'button', onClick() { dir.lines.push(newLine('')); notifyChange(); renderAll(); } }, '+ Add Line'));
+        sec.appendChild(el('div', { style: { display: 'flex', gap: '0.5rem' } },
+          el('button', { className: 'btn btn-sm', type: 'button', onClick() { dir.lines.push(newLine('')); notifyChange(); renderAll(); } }, '+ Add Line'),
+          gridAddSelect(dir)));
         return sec;
       }
 
@@ -667,6 +920,11 @@ export const shearWallDesign = {
       }
       lineBar.appendChild(el('button', { className: 'btn btn-sm btn-ghost', type: 'button',
         onClick() { dir.lines.push(newLine('')); const nw = dir.lines[dir.lines.length - 1]; activeDirLineTabs[lineTabKey] = nw.id; notifyChange(); renderAll(); } }, '+'));
+      const gsel = gridAddSelect(dir, nw => { activeDirLineTabs[lineTabKey] = nw.id; });
+      if (gsel) lineBar.appendChild(gsel);
+      // line lock (user 2026-12-10): right end of this line's tab row
+      const lockLine = dir.lines.find(l => l.id === activeDirLineTabs[lineTabKey]);
+      if (lockLine) lineBar.appendChild(renderLockBar(lockLine).chip);
       sec.appendChild(lineBar);
 
       const activeLine = dir.lines.find(l => l.id === activeDirLineTabs[lineTabKey]);
@@ -810,6 +1068,7 @@ export const shearWallDesign = {
         },
 
         onWallChange() {}, onGravityChange() {},
+        lockInfo: () => lockInfoFor(line),
         flatLoadAssemblies: () => flatLoadAssemblies(),
         designContext: () => ({ wallThickness: inputs.wallThickness, wood: woodBasis(inputs), loadType: inputs.loadType,
           wswhFc: inputs.wswhFc, sdc: inputs.seismicDesignCategory, detached: !!inputs.detachedOneTwoFamily, bottomLevelId: (inputs.levels[inputs.levels.length - 1] || {}).id }),
@@ -876,12 +1135,12 @@ export const shearWallDesign = {
         el('span', { className: 'badge badge-stale' }, 'Results are from an older calc version — click Calculate & Save to refresh')));
       return;
     }
-    const all = { walls: 0, failing: 0, warned: 0, issues: 0, driftNG: 0 };
+    const all = { walls: 0, failing: 0, warned: 0, issues: 0, driftNG: 0, depthBlank: 0 };
     const rows = [];
     for (const dir of outputs.perDirection) {
       for (const ln of dir.perLine) {
         const st = lineStats(ln);
-        all.walls += st.walls; all.failing += st.failing; all.warned += st.warned; all.issues += st.issues;
+        all.walls += st.walls; all.failing += st.failing; all.warned += st.warned; all.issues += st.issues; all.depthBlank += st.depthBlank;
         if (st.drift === 'NG') all.driftNG++;
         all.checksFailed = (all.checksFailed || 0) + st.checksFailed;
         rows.push([dir.dirName, ln.lineName, String(st.walls), st.walls ? st.maxDC.toFixed(2) : '—',
@@ -944,7 +1203,7 @@ export const shearWallDesign = {
     sections.push({ title: 'Load combination note', text: designBasisNote(inputs) });
     if (!outputs || !outputs.perDirection) return sections;
     const lines = outputs.perDirection.flatMap(dir => dir.perLine.map(ln => ({ dir, ln })));
-    const statusOf = (st) => (st.failing || st.issues || st.drift === 'NG' || st.checksFailed ? 'NG' : st.warned || st.distWarnings || st.windDriftNG ? 'WARN' : 'OK');
+    const statusOf = (st) => (st.failing || st.issues || st.drift === 'NG' || st.checksFailed ? 'NG' : st.warned || st.distWarnings || st.windDriftNG || st.depthBlank ? 'WARN' : 'OK');
     sections.push({ title: 'Wall lines', table: {
       headers: ['Direction', 'Line', 'Walls', 'Status'], colWidths: [0.25, 0.35, 0.15, 0.25],
       rows: lines.map(({ dir, ln }) => {
@@ -974,6 +1233,9 @@ export const shearWallDesign = {
       if (ws.length) sections.push({ title: T('Distribution warnings'), rows: ws.map(w => [(w.level === 'big' ? 'WARNING — walls carry more than designed' : 'Warning — ' + (w.elementMark || ''))
         + (w.reviewed ? ' — engineer reviewed OK' + (w.reviewDate ? ' ' + w.reviewDate : '') : w.reviewStale ? ' — review stale (values changed)' : ''),
         w.reviewed ? w.message : { t: w.message, color: DC_RGB.warn }]) });
+      const dwF = (ln.depthWarnings || []).filter(d => !d.ground), dwG = (ln.depthWarnings || []).filter(d => d.ground);
+      if (dwF.length) sections.push({ title: T('Floor plate depth not entered'), rows: dwF.map(dw => [dw.levelName || '—', { t: '⚠ ' + dw.message, color: DC_RGB.warn }]) });
+      if (dwG.length) sections.push({ title: T('Ground depth note'), rows: dwG.map(dw => [dw.levelName || '—', 'ⓘ ' + dw.message]) });
       // line and wall definitions (user review 2026-10-01: the inputs of the line were not shown anywhere)
       sections.push({ title: T('Line definition'), rows: lineDefinitionRows(inputs, dir, inLine) });
       const wdef = wallDefinitionTableRows(inputs, inLine);
@@ -1178,7 +1440,16 @@ function lineStats(ln) {
   const distWarnings = dws.filter(w => !w.reviewed).length, distReviewed = dws.filter(w => w.reviewed).length;
   // wind drift over its serviceability limit: a warning, never a failure (report only)
   const windDriftNG = ((ln.drift && ln.drift.rows) || []).filter(r => r.wind && r.wind.pass === false).length;
-  return { walls, failing, warned, maxDC, issues, drift, checksFailed: ln.checksFailed || 0, distWarnings, distReviewed, windDriftNG };
+  // floor plate depth left blank on Setup (user 2026-12-10): a warning, never a failure; a blank Ground row is only a
+  // note (usually 0 — slab on grade), it does not count here
+  const depthBlank = (ln.depthWarnings || []).filter(d => !d.ground).length;
+  return { walls, failing, warned, maxDC, issues, drift, checksFailed: ln.checksFailed || 0, distWarnings, distReviewed, windDriftNG, depthBlank };
+}
+
+// Setup: a blank floor plate depth row (user 2026-12-10) — warns until a depth (or 0) is entered
+function depthBlankNote(v) {
+  if (!(v == null || String(v).trim() === '')) return null;
+  return el('span', { style: { fontSize: '0.75rem', color: 'var(--fail)', marginLeft: '0.35rem' }, title: 'Overturning uses Ftf only (d = 0) until a depth is entered; enter 0 if there is none' }, 'not entered');
 }
 
 function lineStatusBadge(st) {
@@ -1192,8 +1463,9 @@ function lineStatusBadge(st) {
     + (st.issues ? ' — ' + st.issues + ' load path issue' + (st.issues !== 1 ? 's' : '') : '')
     + (st.drift === 'NG' ? ' — drift NG' : st.drift === 'NG (bypassed)' ? ' — drift NG (bypassed, report only)' : '')
     + (st.windDriftNG ? ' — wind drift over h/n (report only)' : '')
-    + (!bad && !st.warned && !st.distWarnings && !st.windDriftNG && st.drift !== 'NG (bypassed)' ? ' — all passing' : '');
-  return el('span', { className: 'badge ' + (bad ? 'badge-fail' : st.warned || st.distWarnings || st.windDriftNG || st.drift === 'NG (bypassed)' ? 'badge-stale' : 'badge-pass') }, text);
+    + (st.depthBlank ? ' — floor plate depth not entered' : '')
+    + (!bad && !st.warned && !st.distWarnings && !st.windDriftNG && !st.depthBlank && st.drift !== 'NG (bypassed)' ? ' — all passing' : '');
+  return el('span', { className: 'badge ' + (bad ? 'badge-fail' : st.warned || st.distWarnings || st.windDriftNG || st.depthBlank || st.drift === 'NG (bypassed)' ? 'badge-stale' : 'badge-pass') }, text);
 }
 
 // Distribution warnings of a line, the under-load one (walls carrying more than designed) first
@@ -2138,6 +2410,9 @@ export function renderLineResults(container, ln, dirOut, state) {
     lineStatusBadge(st),
     el('span', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)' } }, distributionText(ln))));
   if (ln.distribution && ln.distribution.note) container.appendChild(el('div', { style: { fontSize: '0.8rem', color: 'var(--stale, #b7791f)', marginBottom: '0.25rem' } }, 'ⓘ ' + ln.distribution.note));
+  for (const dw of ln.depthWarnings || []) container.appendChild(dw.ground
+    ? el('div', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', marginBottom: '0.25rem' } }, 'ⓘ ' + dw.message + '.')
+    : el('div', { style: { fontSize: '0.8rem', color: 'var(--stale, #b7791f)', marginBottom: '0.25rem' } }, '⚠ ' + dw.message + '.'));
   const banner = distWarningBanner(ln, state);
   if (banner) container.appendChild(banner);
   container.appendChild(designBasisLine(ln));

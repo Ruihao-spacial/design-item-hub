@@ -210,7 +210,8 @@ export function resolveVerticalLoadPath(ctx) {
         const rec = deliver(li, x, map, { type: 'wall', id: w.id, end: side, label: markOf(w) + (side === 'left' ? ' L' : ' R') }, 'element');
         wallDeliveries.push({ wallId: w.id, levelId: lvl.id, side, position: x, receiver: rec, map: roundMap(map), env: env(map) });
         if (rec.type === 'none') missing.push(side + ' end: nothing below');
-        if (rec.type === 'wall_mid') missing.push(side + ' end lands ' + rec.label.toLowerCase() + ' — add a post below');
+        // user 2026-12-10: say where the post goes (story below, x) so the engineer can place it
+        if (rec.type === 'wall_mid') missing.push(side + ' end at ' + x.toFixed(1) + ' ft lands mid-wall on ' + markOf(walls.find(o => o.id === rec.id) || {}) + ' — add a post in ' + (levelName(li + 1) || 'the story below') + ' at ' + x.toFixed(1) + ' ft');
       }
       if (missing.length) {
         warnings.push({ type: 'unsupported_wall', elementId: w.id, elementMark: markOf(w), levelId: w.levelId, levelName: levelName(li),
@@ -235,7 +236,7 @@ export function resolveVerticalLoadPath(ctx) {
       const postDC = post && post.capacityKips > 0 ? r2(Cd / post.capacityKips) : null;
       if (rec.type === 'none' || rec.type === 'wall_mid') {
         warnings.push({ type: 'unsupported_post', elementId: p.id, elementMark: markOf(p), levelName: levelName(li),
-          message: rec.type === 'wall_mid' ? 'Post base lands ' + rec.label.toLowerCase() + ' — add a post below (no load transferred)'
+          message: rec.type === 'wall_mid' ? 'Post base at ' + x.toFixed(1) + ' ft lands mid-wall on ' + markOf(walls.find(o => o.id === rec.id) || {}) + ' — add a post in ' + (levelName(li + 1) || 'the story below') + ' at ' + x.toFixed(1) + ' ft (no load transferred)'
             : 'Post base has nothing below — add a post, beam, or wall end below' });
       }
       if (!st.sources.length && !warnings.some(w => w.type === 'duplicate_post' && w.elementId === p.id)) {
