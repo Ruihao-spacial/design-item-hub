@@ -3,7 +3,24 @@
 Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer Diaphragm 2026-10-29). Plan: `~/.claude/plans/read-the-md-files-composed-kite.md` (approved 2026-10-29).
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
-## Next session — start here (set 2026-11-10, end of session)
+## Next session — start here (set 2026-12-14, end of session)
+**State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits, all pushed; npm test green, book doc 649 /
+649 unchanged). Not deployed: production runs the old code until PR #11 is merged.
+**Done this round (details below, items 5 and 6):** TD pass-through warning (6a); V3 net chord force at a line shared by
+two diaphragms (26998 TD4 closes at any load); V4 a wall inside a TD counted once for `both` + automatic load line for it
+(26011-Main TD7 closes with every setting — checked read-only on production); V5 automatic load lines skip a wall behind
+another TD, a zero load line is left out only where the engine would refuse the TD; V6 a strut load integrated from a
+free end takes the reactions of TDs held on it (26998 TD5 / line 2 closes exactly). Also in PR #11: link once from SWD,
+"⚠ Does not close" sign, "use" k_D fix, support triangles along the support line.
+**Working rule (user 2026-12-11):** fix a DA result in method terms (section M/d, member disruptions, statics of the
+strut); never set a method value (P) from the member-run closure — the closure stays an independent check. Test each
+variant in a scratch copy first (book doc, every local DA item, production read-only when relevant) and show the
+comparison before building.
+**Open:** user merges PR #11; after deploy, 26011-Main 2nd Floor SWD will show "DA loads not updated" (V6, tens of lb on
+the E-W lines) → Update and save. Still on hold from before: real PDF export from 26998 (item 1), production ELF items
+after v2 (item 3), deferred list (item 4).
+
+## Earlier start-here (set 2026-11-10, end of session — history)
 **Update 2026-12-09 (user review of the open items below):** item 1 (real PDF export from 26998) — agreed; item 3
 (check production ELF items after v2) — agreed; item 4 (deferred list) — keep as is. New item 5 **on hold** (user):
 a load line with side `both` and a wall inside the TD ignores the wall, so the case fails with no warning (26011-Main

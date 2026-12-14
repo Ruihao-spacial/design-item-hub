@@ -19,7 +19,19 @@ the local DB (README, Tests).
   grid layer on the elevation). It is inactive unless adopted; no schema bump (new fields `inputs.planLink`,
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
-## Next session — start here (set 2026-11-11, end of session)
+## Next session — start here (set 2026-12-14, end of session)
+**State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits pushed; npm test green incl. the SWD freeze
+— baseline rewritten 2026-12-10 with the user's OK, only the form part changed). Not deployed yet.
+**Done this round (details in the 2026-12-10 update below):** blank floor plate depth warning (Ground row a note only);
+mid-wall post wording; red "DA loads not current" panel / badge / PDF (a DA that does not pass is fixed there, Update
+skips it); link once from SWD; Pin & lock with design and per-line locks, pop-up Undo / Unlock, Unlock / Unlock all /
+All to auto, lock chips at the right of the tab rows; save without walls; wall DL types from Flat Load; "+ <dir> from
+grid…" (greyed when every grid is used); Setup "Foundation concrete strength", SDC from the linked Base Shear; §4
+shared-line note; project-page breadcrumb fix.
+**Open:** user reviews / merges PR #11, then a browser pass on production data (26011-Main: lock chips, DA panel, grid
+picker; expect "DA loads not updated" on the 2nd Floor E-W lines after deploy — Update and save). Nothing else open.
+
+## Earlier start-here (set 2026-11-11, end of session — history)
 **Update 2026-12-10 (user review of the open items below; PR #10 merged 2026-11-13):**
 1. Browser check — **done**, SSWH panels work.
 2. Simpson anchor arm — **closed**: on Simpson's side; keep the printed (conservative) 7.75 / 9.5 / 12 in.
