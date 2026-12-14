@@ -90,6 +90,13 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
     how['td_P' + (i + 1)] = txt;
     return N * l.side;
   });
+  // statics of the strut (runTds): the support reactions of the TDs held on the integrated stretch of this load line
+  f.loads.forEach((l, i) => {
+    const h = cs.tdHeld && cs.tdHeld.get(t.id + '|' + l.grid.id);
+    if (!h) return;
+    P[i] = (P[i] || 0) + h.dP;
+    how['td_P' + (i + 1)] = (how['td_P' + (i + 1)] || '') + `; + ${Math.round(h.dP)} lb, the support reaction of ${h.from.join(', ')} on line ${l.grid.name} (on the stretch the strut force is integrated over)`;
+  });
   // G2 (closure solver): a load line that is also a support of another TD takes a share of that TD's reaction
   f.loads.forEach((l, i) => {
     const dP = cs.tdAdjust && cs.tdAdjust.get(t.id + '|' + l.grid.id);
@@ -242,7 +249,47 @@ export function continuingEdges(plan, t, f) {
 }
 
 // Derive and run every TD of the case. inputsTds: the stored TDs (engineer review); f: tdFrame per TD id.
+// Statics of a strut (user 2026-12-14; 26998 TD5 / line 2, the 29 lb of 2026-11-10): a strut load line whose P is
+// integrated along the line from a free end takes the support reactions of the other TDs held on that line along the
+// integrated stretch (TD6 on line 2 at x 100–109). A line that loads two or more TDs stays with G2 (the closure solver
+// splits the reaction, Ex 8.1 line B); a chord load from the section rule (Ex 8.1 line D, M/H) is not an integration
+// along the line and is unchanged. Two passes: the held TDs' reactions come from the first.
 export function runTds(plan, cs, frames, inputsTds, opts) {
+  const first = runTdsOnce(plan, cs, frames, inputsTds, opts);
+  const caseTds = plan.tds.filter(t => t.dir === cs.dir);
+  const adds = new Map();
+  for (const t of caseTds) {
+    const f = frames.get(t.id);
+    if (!f || !f.ok || f.spanAxis !== cs.axis) continue; // strut load lines only
+    for (const l of t.loads) {
+      if (!l.grid) continue;
+      const held = caseTds.filter(o => o !== t && o.supports.some(g => g && g.id === l.grid.id));
+      const loaded = caseTds.filter(o => o.loads.some(m => m.grid && m.grid.id === l.grid.id) && !held.includes(o));
+      if (!held.length || loaded.length >= 2) continue;
+      const side = l.side === '-' ? -1 : l.side === 'both' ? 0 : 1;
+      const lo = Math.min(f.edgeX1, f.edgeX2), hi = Math.max(f.edgeX1, f.edgeX2);
+      const paths = side > 0 ? [[hi, Infinity]] : side < 0 ? [[-Infinity, lo]] : [[hi, Infinity], [-Infinity, lo]];
+      let dP = 0;
+      const from = [];
+      for (const h of held) {
+        const [a, b] = l.grid.axis === 'y' ? [h.x1, h.x2] : [h.y1, h.y2];
+        if (!paths.some(([p, q]) => Math.min(b, q) - Math.max(a, p) > 1e-6)) continue;
+        const hr = first.find(x => x.tdId === h.id && x.terminal === 'OUTPUT' && x.outputs);
+        if (!hr) continue;
+        const hf = frames.get(h.id);
+        dP += (hf.top && hf.top.id === l.grid.id ? hr.outputs.td_F_sup_top : hr.outputs.td_F_sup_bot) || 0;
+        from.push(h.mark);
+      }
+      if (Math.abs(dP) > 1e-9) adds.set(t.id + '|' + l.grid.id, { dP, from });
+    }
+  }
+  if (!adds.size) return first;
+  cs.tdHeld = adds;
+  const second = runTdsOnce(plan, cs, frames, inputsTds, opts);
+  delete cs.tdHeld;
+  return second;
+}
+function runTdsOnce(plan, cs, frames, inputsTds, opts) {
   return plan.tds.filter(t => t.dir === cs.dir).map(t0 => {
     let t = t0, f = frames.get(t0.id);
     const base = { tdId: t.id, mark: t.mark, caseId: cs.id };

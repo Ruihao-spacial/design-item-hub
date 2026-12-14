@@ -12,7 +12,7 @@
 
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 const kip = v => { const n = parseFloat(v); return Number.isFinite(n) ? (Math.round(n * 100) / 100).toFixed(2) + ' k' : '— (none entered)'; };
-const fmt = v => { const n = parseFloat(v); return v === '' || v == null ? '—' : Number.isFinite(n) ? (Math.round(n * 100) / 100).toFixed(2) : String(v); };
+const fmt = v => { const n = parseFloat(v); return v === '' || v == null ? '—' : Number.isFinite(n) ? (Math.round(n * 1000) / 1000).toFixed(3) : String(v); }; // 3 decimals: a change of a few lb shows
 
 // A linked DA source (the ref extract) that does not pass: plan errors, a failed check, or a held case
 export function daSourceFails(src) {

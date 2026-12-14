@@ -40,9 +40,11 @@ test('Saved 26998 SWD is behind a passing DA: "not updated", one row per load', 
   const ps = linkProblems(swdMod, items[0], items);
   assert.deepEqual(kinds(ps), ['notUpdated']);
   assert.equal(ps[0].source, 'Diaphragm - 2nd Floor');
-  assert.equal(ps[0].pending.length, 3);
-  assert.equal(ps[0].pending[0], 'E-W 2 @ 2nd Floor 1.0E: 6.39 → 10.58 k');
-  assert.equal(linkChanges(swdMod, items[0], items).filter(c => c.daLoad).length, 3, 'the same rows, tagged daLoad');
+  // 8 since 2026-12-14 (TD5 takes TD6's reaction on line 2: every E-W line moves a few lb; the fixture's SWD loads are older)
+  assert.equal(ps[0].pending.length, 8);
+  assert.ok(ps[0].pending.includes('E-W 2 @ 2nd Floor 1.0E: 6.393 → 10.596 k'), ps[0].pending.join(' | '));
+  assert.ok(ps[0].pending.every(r => { const m = / ([\d.\-]+) → ([\d.\-]+) k$/.exec(r); return m && m[1] !== m[2]; }), 'every row shows its change');
+  assert.equal(linkChanges(swdMod, items[0], items).filter(c => c.daLoad).length, 8, 'the same rows, tagged daLoad');
 });
 
 test('After Update: no problem', () => {

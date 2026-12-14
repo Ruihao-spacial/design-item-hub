@@ -202,4 +202,19 @@ test('V5 F2: a hand-set load line with no disrupted force is left out where the 
   assert.ok(run.issues.some(i => i.code === 'td-load-dropped' && /load line 3 — that line is left out/.test(i.msg)));
 });
 
+test('V6: TD5 takes the support reaction of TD6 held on line 2 (statics of the strut) — line 2 closes exactly', () => {
+  for (const fx of ['20', '48.4']) {
+    const its = items(); its[2].inputs.level.fx = fx;
+    const r = currentOutputs(da, its[2], its);
+    const cs = r.analysis.cases.find(c => c.id === 'x-E');
+    const g2 = its[2].inputs.grids.find(g => g.name === '2');
+    const run = cs.members.find(x => x.family === 'cross' && Math.abs(x.at - g2.at) < 1e-6).runs.find(u => u.from < 33 && u.to > 100);
+    assert.ok(Math.abs(run.residual) < 0.01, fx + ' k: line 2 open ' + run.residual);
+    const t5 = r.tdRuns.find(t => t.mark === 'TD5' && t.caseId === 'x-E');
+    assert.match(t5.how.td_P1, /the support reaction of TD6 on line 2/);
+    const t6 = r.tdRuns.find(t => t.mark === 'TD6' && t.caseId === 'x-E');
+    assert.ok(Math.abs(t6.outputs.td_F_sup_top - t6.outputs.td_F_sup_bot) < 1e-6, 'TD6 reactions');
+  }
+});
+
 console.log(passed + ' passed');

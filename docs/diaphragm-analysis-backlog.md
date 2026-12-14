@@ -34,6 +34,22 @@ where line 3 meets TD7's edge exactly at the end of TD8 (local 26998 rebuild, TD
 TD7 finds "no member force at load line 3" and stops. On production (TD8 shortened to x 57) automatic closes.
 (Also with TD8 ending at x 57 in the rebuild, line 3 gets P = 0 for TD7 and the engine refuses a first load of 0 —
 same issue: the line-3 force belongs to TD8, the "wall outside the TD" rule should not give it to TD7.)
+**TD5 / line 2 (the 29 lb accepted 2026-11-10, rule G2) — V6 checked 2026-12-14** (scratch, repo untouched). Cause
+(method): TD5's load on strut line 2 is integrated along line 2 from the free end at x 109 to its edge at x 33, on the
+basic field only; TD6 (x 100–109) is held on line 2 on that stretch and puts its support reaction (28.9 lb) into the
+line — it was not counted, so line 2 ends open by exactly that reaction (−28.9 lb at 20 k, −70 at 48.4 k). G2 covers a
+reaction on a line that loads two or more TDs (closure split, Ex 8.1 line B); the single-TD case was left out citing
+Ex 8.1 line D — but there TD2's load on chord D comes from the section rule (M/H, beam statics), not from integrating
+along the line, so it is a different case. V6 (`runTds`): a strut load line whose P is integrated from a free end takes
+the support reactions of the other TDs held on that line along the integrated stretch (sign +: statics; − doubles the
+gap); lines loading two or more TDs stay with G2; chord / section-rule lines unchanged. Results: line 2 closes exactly
+(0.00 lb) at 20 / 48.4 k; book doc identical; only 26998 / 26993 x-E change — TD5 P −1339 → −1333 lb (saved state),
+line forces by ≤ 36 lb; DA tests pass except swdDaStatus, whose saved-26998 count of "not updated" loads goes 3 → 8
+(expected, the fixture's SWD loads are the old ones). Production note: 26011-Main (copied from 26998) would show "DA loads
+not updated" on its 2nd Floor E-W lines after deploy (tens of lb) until Update. **BUILT 2026-12-14** (user: "build
+v6"): `runTds` two passes, `cs.tdHeld` (its own wording in the TD's P: "the support reaction of TD6 on line 2"), not the
+closure solver's tdAdjust; "not updated" rows now show 3 decimals (a change of a few lb shows); tests daRound1210 (V6),
+swdDaStatus (8 rows).
 **Neighbouring-TD load line — V5 checked 2026-12-14** (scratch copy, repo untouched). Cause (method): the automatic
 rule "a wall on the line outside the TD" took SW-35 (line 3, x 15–23) for TD7 although TD8 lies on line 3 between the
 wall and TD7 and takes line 3 itself — the member is interrupted before TD7; TD7 then got P = 0 on line 3 and the engine
