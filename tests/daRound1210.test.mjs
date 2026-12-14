@@ -167,7 +167,7 @@ const td7Case = side => {
   return currentOutputs(da, its[1], its);
 };
 
-test('Item 5: a wall inside a TD (SW-54 in TD7) — left, right and both close with the same load; automatic finds line 5 from both sides', () => {
+test('Item 5: a wall inside a TD (SW-54 in TD7) — left, right, both and automatic close with the same load', () => {
   const res = {};
   for (const side of ['-', '+', 'both']) {
     const r = td7Case(side);
@@ -180,10 +180,26 @@ test('Item 5: a wall inside a TD (SW-54 in TD7) — left, right and both close w
     assert.equal(res[side].lf, res['-'].lf, side + ': same line forces');
   }
   assert.match(res.both.how, /the wall inside the TD, counted once/);
-  // automatic: the wall inside the TD makes line 5 a load line from both sides (on production 26011-Main automatic also
-  // closes; in this rebuild it also picks line 3 next to TD8 — an older, separate issue, DA backlog item 5 note)
+  // automatic (V5, 2026-12-14): line 5 from both sides only — SW-35 on line 3 sits behind TD8, which takes line 3
   const auto = td7Case('auto');
-  assert.ok(auto.tds.find(t => t.mark === 'TD7').loadLines.some(l => l.grid === '5' && l.side === 0), 'automatic: line 5 from both sides');
+  assert.deepEqual(auto.tds.find(t => t.mark === 'TD7').loadLines.map(l => [l.grid, l.side]), [['5', 0]]);
+  assert.equal(notClosedOf(auto), null, 'automatic closes');
+});
+
+test('V5 F2: a hand-set load line with no disrupted force is left out where the engine would refuse the TD (lines 3 + 5)', () => {
+  const its = items();
+  const s = its[0].inputs, r = its[1].inputs;
+  const sw = s.directions.flatMap(d => d.lines.flatMap(l => l.walls)).find(w => w.mark === 'SW-54'); sw.position = 75; sw.length = 6.5;
+  const gid = n => r.grids.find(g => g.name === n).id;
+  const td8 = r.tds.find(t => t.mark === 'TD8'); td8.x2 = '57'; td8.loads = [{ gridId: gid('3'), side: '-' }];
+  const ya = +r.grids.find(g => g.name === '6').at, yb = +r.grids.find(g => g.name === '2').at;
+  r.tds.push({ id: 'td-7', mark: 'TD7', dir: 'x', x1: '70', x2: '87', y1: String(Math.min(ya, yb)), y2: String(Math.max(ya, yb)), supports: [gid('2'), gid('6')],
+    loads: [{ gridId: gid('3'), side: '-' }, { gridId: gid('5'), side: 'both' }], loadsMode: 'manual', overhangs: [], overhang: null, engineer: {} });
+  const out = currentOutputs(da, its[1], its);
+  assert.equal(notClosedOf(out), null);
+  const run = out.tdRuns.find(t => t.mark === 'TD7' && t.caseId === 'x-E');
+  assert.equal(run.terminal, 'OUTPUT');
+  assert.ok(run.issues.some(i => i.code === 'td-load-dropped' && /load line 3 — that line is left out/.test(i.msg)));
 });
 
 console.log(passed + ' passed');

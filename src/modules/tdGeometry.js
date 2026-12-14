@@ -103,7 +103,7 @@ export function parsePlan(inputs) {
 // TD load lines from the plan (user 2026-11-03). A load line is a grid running like the supports, between them or on
 // an overhang (past its support up to and including the tip — user 2026-11-04), where a member arrives at one of the TD's long edges from outside — where the sheathing
 // changes across that grid just outside the edge (a notch / outline step, or an opening edge), or failing that a wall
-// on the grid outside the TD, or the grid is a support line of another diaphragm reaching the edge, or the grid is the
+// on the grid outside the TD (with no other TD between it and the edge), or the grid is a support line of another diaphragm reaching the edge, or the grid is the
 // chord of two different diaphragms there (2026-12-11), or a wall stands inside the TD on the grid (2026-12-11). The side is the
 // edge it arrives at; both edges → 'both'. All 20 book TDs (Ex 3.3–8.4) are found this way. Returns
 // [{ grid, side: '-' | '+' | 'both', why }] (top first is not implied; tdFrame orders them).
@@ -122,6 +122,11 @@ export function detectTdLoads(plan, t) {
       Math.abs(g.at - o.support.at) > EPS && (g.at - o.support.at) * (o.tip - o.support.at) > 0 && Math.abs(g.at - o.support.at) <= Math.abs(o.tip - o.support.at) + EPS);
     if (!inSpan && !onOverhang) continue;
     const sides = [];
+    // another TD of this direction on the grid between a wall and this edge interrupts the member: the wall's force goes
+    // into that TD, not this one (user 2026-12-14; 26011 layout: SW-35 on line 3 behind TD8 was given to TD7)
+    const tdBetween = (a0, b0) => plan.tds.some(q => q.id !== t.id && q.dir === t.dir && [q.x1, q.x2, q.y1, q.y2].every(fin)
+      && (sAx === 'y' ? g.at > q.y1 + EPS && g.at < q.y2 - EPS && Math.min(b0, q.x2) - Math.max(a0, q.x1) > EPS
+        : g.at > q.x1 + EPS && g.at < q.x2 - EPS && Math.min(b0, q.y2) - Math.max(a0, q.y1) > EPS));
     for (const [c, side] of [[e1 - D, '-'], [e2 + D, '+']]) {
       if (!gridReaches(g, side === '-' ? e1 : e2)) continue; // a bounded grid that stops before this edge
       const a = isSheathed(plan, ...pt(g.at - D, c)), b = isSheathed(plan, ...pt(g.at + D, c));
@@ -130,8 +135,8 @@ export function detectTdLoads(plan, t) {
         const [x, y] = pt(g.at + (a ? D : -D), c); // the unsheathed side: inside the outline = an opening
         why = (plan.outline.length >= 3 && pointInPolygon(x, y, plan.outline) ? 'opening edge' : 'outline / notch edge') + ' at ' + across + ' = ' + r2(side === '-' ? e1 : e2);
       } else if (g.axis !== t.dir && plan.walls.some(w => w.gridId === g.id && (side === '-'
-        ? w.from < e1 - EPS && runsOnSheathing(plan, g, Math.min(w.to, e1), e1)
-        : w.to > e2 + EPS && runsOnSheathing(plan, g, e2, Math.max(w.from, e2))))) why = 'wall on ' + g.name + ' outside the TD';
+        ? w.from < e1 - EPS && runsOnSheathing(plan, g, Math.min(w.to, e1), e1) && !tdBetween(Math.min(w.to, e1), e1)
+        : w.to > e2 + EPS && runsOnSheathing(plan, g, e2, Math.max(w.from, e2)) && !tdBetween(e2, Math.max(w.from, e2))))) why = 'wall on ' + g.name + ' outside the TD';
       else if (a && plan.diaphragms.some(d => d.dir === t.dir && d.supports.some(q => q && q.id === g.id) &&
         d.parts.some(q => { const [x, y] = pt(g.at, c); return x >= q.x1 - EPS && x <= q.x2 + EPS && y >= q.y1 - EPS && y <= q.y2 + EPS; })))
         why = 'support line of a diaphragm next to the TD';

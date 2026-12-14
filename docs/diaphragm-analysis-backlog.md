@@ -34,6 +34,16 @@ where line 3 meets TD7's edge exactly at the end of TD8 (local 26998 rebuild, TD
 TD7 finds "no member force at load line 3" and stops. On production (TD8 shortened to x 57) automatic closes.
 (Also with TD8 ending at x 57 in the rebuild, line 3 gets P = 0 for TD7 and the engine refuses a first load of 0 —
 same issue: the line-3 force belongs to TD8, the "wall outside the TD" rule should not give it to TD7.)
+**Neighbouring-TD load line — V5 checked 2026-12-14** (scratch copy, repo untouched). Cause (method): the automatic
+rule "a wall on the line outside the TD" took SW-35 (line 3, x 15–23) for TD7 although TD8 lies on line 3 between the
+wall and TD7 and takes line 3 itself — the member is interrupted before TD7; TD7 then got P = 0 on line 3 and the engine
+refuses a direct run whose first load is 0 (HARD_STOP E_TD_GEOMETRY). V5: (F1) `detectTdLoads` — a wall outside the TD
+counts only if no other TD of the same direction lies on that grid between the wall and the edge; (F2) `runTds` — a
+load line with no disrupted force is left out (warning td-load-dropped) only where the engine would refuse the TD (a
+direct run with P1 = 0); superposed TDs keep their zero lines (26999 TD2 / user tests 11-04 c, d unchanged). Results:
+automatic TD7 → line 5 only, closes (TD8 to x 70 and to x 57); manual TD7 lines 3 + 5 → line 3 left out, closes; book
+doc identical; all 24 local DA items identical; DA tests pass. **BUILT 2026-12-14** (user: "build V5"); tests in
+daRound1210 (automatic TD7 → line 5 only and closes; hand-set lines 3 + 5 → line 3 left out).
 **V4 BUILT 2026-12-11** (user: "build V4"): tdMembers `crossForce` returns `wallIn`; tdDerive `deriveTd` strut `both`
 counts the wall inside the TD once; tdGeometry `detectTdLoads` makes a grid with a wall inside the TD a `both` load
 line. Repo = the V4 probe on all 24 local DA items (identical to before); book doc identical; test daRound1210 (item 5).

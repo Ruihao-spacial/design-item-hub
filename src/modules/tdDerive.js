@@ -18,7 +18,7 @@
 // td_closure_tol = CLOSURE_TOL.
 import { chordForce, crossForce, vAt, wallR } from './tdMembers.js';
 import { runTd } from './tdCalc.js';
-import { breakCoords, isSheathed } from './tdGeometry.js';
+import { breakCoords, isSheathed, tdFrame } from './tdGeometry.js';
 const r2 = v => Math.round(v * 100) / 100;
 
 export const CLOSURE_TOL = 0.01; // relative to |P1| + |P2|; the book's residuals are far below (Ex 4.3: ~0.07 %)
@@ -243,12 +243,26 @@ export function continuingEdges(plan, t, f) {
 
 // Derive and run every TD of the case. inputsTds: the stored TDs (engineer review); f: tdFrame per TD id.
 export function runTds(plan, cs, frames, inputsTds, opts) {
-  return plan.tds.filter(t => t.dir === cs.dir).map(t => {
-    const f = frames.get(t.id);
+  return plan.tds.filter(t => t.dir === cs.dir).map(t0 => {
+    let t = t0, f = frames.get(t0.id);
     const base = { tdId: t.id, mark: t.mark, caseId: cs.id };
     if (t.auto && !t.loads.length) return { ...base, terminal: 'NOT_RUN', issues: [{ code: 'td-no-load', warn: true, msg: `TD ${t.mark}: no load line found on the plan — it carries nothing.` }] };
     if (!f || !f.ok) return { ...base, terminal: 'NOT_RUN', issues: [{ code: 'td-geometry', msg: `TD ${t.mark}: ${(f && f.issues.join('; ')) || 'geometry incomplete'}.` }] };
-    const dv = deriveTd(plan, cs, t, f, opts);
+    let dv = deriveTd(plan, cs, t, f, opts);
+    // A load line with no disrupted force (P = 0) is left out where the engine would refuse the TD — a direct run whose
+    // first load is 0 (user 2026-12-14); superposed runs take a zero load as is (26999 TD2). As a TD whose only load
+    // line carries nothing ("no disrupted force").
+    const isDirect = fr => { const g0 = fr.geometry, tp = fr.tips || {}; const from0 = (opts && opts.superposeFrom) || SUPERPOSE_FROM;
+      return fr.loads.length < from0 && (g0.td_support === 'simple' ? fr.loads.every(l => runKind(l.y, g0.td_span) === 'span')
+        : tp.top === null && tp.bottom !== null && fr.loads.length === 1 && Math.abs(fr.loads[0].y - tp.bottom) < 0.01); };
+    if (dv.P.length > 1 && isDirect(f) && Math.abs(dv.skill.td_P1) < 0.5 && !dv.P.every(p => Math.abs(p) < 0.5)) {
+      const zero = new Set(f.loads.filter((l, i) => Math.abs(dv.P[i] || 0) < 0.5).map(l => l.grid.id));
+      const dropped = f.loads.filter(l => zero.has(l.grid.id)).map(l => l.grid.name);
+      t = { ...t, loads: t.loads.filter(l => !(l.grid && zero.has(l.grid.id))) };
+      f = tdFrame(t);
+      dv = deriveTd(plan, cs, t, f, opts);
+      dv.issues.push({ code: 'td-load-dropped', warn: true, msg: `TD ${t.mark}: no disrupted force at load line ${dropped.join(', ')} — that line is left out; the TD carries the others.` });
+    }
     if (dv.P.every(p => Math.abs(p) < 0.5))
       return { ...base, type: dv.type, skill: dv.skill, how: dv.how, terminal: 'NOT_RUN', issues: [...dv.issues, { code: 'td-no-load', warn: true,
         msg: `TD ${t.mark}: no disrupted force at its load line(s) on the basic field${dv.issues.some(i => i.code === 'td-load-wall-line') ? ' — the line\'s own walls take it' : ''}.` }] };
