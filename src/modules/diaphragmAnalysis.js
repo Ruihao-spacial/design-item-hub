@@ -63,6 +63,20 @@ export function passThroughWarnings(plan, cases, tdRuns, frames) {
   return out;
 }
 
+// [{ name, dir, lineIds: [SWD line id] }] — an offset line of resistance per load direction whose walls are linked SWD walls
+export function sharedLinesOf(plan, link) {
+  if (!link) return [];
+  const out = [];
+  for (const dir of ['x', 'y']) {
+    for (const g of lineGroups(plan, { axis: dir === 'y' ? 'x' : 'y' })) {
+      if (!g.walls.every(w => w.linked)) continue;
+      const lineIds = [...new Set(g.walls.map(w => w.swdLineId).filter(Boolean))];
+      if (lineIds.length > 1) out.push({ name: g.name, dir, lineIds });
+    }
+  }
+  return out;
+}
+
 // Something does not close (user 2026-12-10): failed analysis checks (open member runs, unbalanced line forces …) or plan
 // errors (nothing is analysed) → { title, count, tip } for the red sign in the tab row and on the plan; null when it passes
 export function notClosedOf(results) {
@@ -172,6 +186,9 @@ export function calcAll(inputs, refs = {}, opts = {}) {
       .map(a => ({ swdWallId: a.swdWallId, swdLineId: a.swdLineId, mark: a.mark, kind: cs.kind, V: a.V / 1000 }))) : [],
     planGrids: plan.grids.filter(g => g.name && Number.isFinite(g.at)).map(g => ({ name: g.name, axis: g.axis, at: g.at, from: Number.isFinite(g.lo) ? g.lo : null, to: Number.isFinite(g.hi) ? g.hi : null, ref: g.ref })),
     lineForces: an.lineForces,
+    // offset lines of resistance made of linked SWD lines (user 2026-12-14, SWD §4): their loads share by the walls of
+    // every line in the group, so a wall change on one line changes the loads of all of them
+    sharedLines: sharedLinesOf(plan, link),
     analysis: { cases: an.cases, tdRuns },
     checks,
     tdRuns,

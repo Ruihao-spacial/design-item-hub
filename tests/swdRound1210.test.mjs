@@ -126,4 +126,45 @@ test('3) Form: the "from grid…" picker adds the line (Summary tab and the line
   assert.ok(!box2.querySelector('[data-gridline]'), 'no DA link: plain + Line buttons only');
 });
 
+// §4 (user 2026-12-14): a wall change on a line that shares load through a DA offset line of resistance
+const { currentOutputs } = await import('../src/results.js');
+const { getModule } = await import('../src/modules/registry.js');
+const t98items = () => ['t98-swd.json', 't98-roof.json', 't98-2nd.json'].map(f => { const j = load('./fixtures/da-user/' + f); return { id: j.id, type: j.type, customName: f, schemaVersion: j.schemaVersion, inputs: clone(j.inputs), outputs: {} }; });
+const swdForm = (its, edit) => {
+  const saved = migrate(its[0]);
+  const inputs = clone(saved);
+  if (edit) edit(inputs);
+  const box = document.createElement('div');
+  shearWallDesign.renderForm(box, inputs, () => {}, its, () => {}, { itemId: its[0].id, savedInputs: () => saved,
+    currentOutputsOf: o => currentOutputs(getModule(o.type), o, its) });
+  const go = text => [...box.querySelectorAll('button')].find(b => b.textContent === text).click();
+  go('E-W'); go('2');
+  return box;
+};
+
+test('§4: the DA reports its offset lines of resistance by SWD line (26998: 2/3, A/B, C/D on the 2nd Floor)', () => {
+  const its = t98items();
+  const r = currentOutputs(getModule('diaphragm_analysis'), its[2], its);
+  const nameOf = id => its[0].inputs.directions.flatMap(d => d.lines).find(l => l.id === id).name.trim();
+  assert.deepEqual(r.sharedLines.map(g => g.name + ':' + g.lineIds.map(nameOf).join('+')), ['2/3:2+3', 'A/B:A+B', 'C/D:C+D']);
+});
+
+test('§4: a wall change on a shared line shows the note on that line (until saved); no change, no note', () => {
+  const its = t98items();
+  assert.ok(!swdForm(its).querySelector('[data-sharednote]'), 'unchanged: no note');
+  const box = swdForm(its, inp => { const l3 = inp.directions.flatMap(d => d.lines).find(l => l.name.trim() === '3'); l3.walls[0].length = +l3.walls[0].length + 1; });
+  const note = box.querySelector('[data-sharednote]');
+  assert.ok(note, 'line 3 changed → the note on line 2 (same group)');
+  assert.match(note.textContent, /Lines 2, 3 share their load through the offset line of resistance 2\/3/);
+  assert.match(note.textContent, /press "Update from linked items"/);
+});
+
+test('§4: a line in no group, or an item not linked to DA, shows no note', () => {
+  const its = t98items();
+  const box = swdForm(its, inp => { const l1 = inp.directions.flatMap(d => d.lines).find(l => l.name.trim() === '1'); if (l1.walls[0]) l1.walls[0].length = +l1.walls[0].length + 1; });
+  assert.ok(!box.querySelector('[data-sharednote]'), 'line 1 changed, line 2 shown: line 1 is not in 2/3');
+  const its2 = t98items(); delete its2[0].inputs.refs.diaphragmSources;
+  assert.ok(!swdForm(its2, inp => { const l3 = inp.directions.flatMap(d => d.lines).find(l => l.name.trim() === '3'); l3.walls[0].length = +l3.walls[0].length + 1; }).querySelector('[data-sharednote]'));
+});
+
 console.log(passed + ' passed');

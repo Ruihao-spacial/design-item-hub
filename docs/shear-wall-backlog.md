@@ -71,7 +71,12 @@ the local DB (README, Tests).
      when every grid is used; **line lock** (line.designLock, chip at the right of each line's tab row, Pin & lock line /
      All to auto / Remove lock; the pop-up names the line; DA problems break only the lines they touch).
      Tests `tests/daRound1210.test.mjs`, line-lock tests in `tests/swdPin.test.mjs`.
-   - Next (on hold until the user says): §4 load-sharing change note.
+   - **§4 DONE 2026-12-14 (load-sharing change note):** DA results list its offset lines of resistance by SWD line
+     (`sharedLines`, diaphragmAnalysis `sharedLinesOf`; 26998 2nd Floor 2/3, A/B, C/D); in SWD a line of such a group
+     shows a yellow note while the group's walls differ from the saved item ("Lines 2, 3 share their load through the
+     offset line of resistance 2/3 … after saving, press Update from linked items, then check every line of the group");
+     it follows every edit (elevation too); after saving the change shows as red "not updated" (§1–2). itemForm hook
+     `savedInputs`. Tests in swdRound1210.
 **State:** branch `sw-posts-double-hd` — round committed (30e5f56), master merged in after PR #9 (00fc03b), backlog
 (f58f9c2); **PR #10 → master open, mergeable**. CALC_VERSION **v27**, schema **13** (unchanged this round). All 45
 `npm test` commands green, `npx vite build` OK, SWD freeze baseline = the accepted v27 state. Round items 1–7 + elevation

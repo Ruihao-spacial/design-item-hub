@@ -92,6 +92,7 @@ export const shearWallDesign = {
       // lists them, Update skips its loads until it passes
       extract: (outputs) => ({ level: outputs.level, lineForces: outputs.lineForces || [], planErrors: (outputs.errors || []).length,
         failures: [...(outputs.errors || []).map(e => e.msg), ...(outputs.checks || []).filter(c => !c.ok && !c.warn).map(c => c.msg)],
+        sharedLines: outputs.sharedLines || [],
         planGrids: outputs.planGrids || null, gridsFrom: outputs.gridsFrom || null,
         planLines: (outputs.wallLink && outputs.wallLink.lines) || [] }) },
   ],
@@ -219,11 +220,13 @@ export const shearWallDesign = {
     let resultsTimer = null;
     let activeDirLineTabs = {};
     let elevationHandle = null;
+    let refreshSharedNote = null; // §4: the shared-line note of the open line tab
     const hardwareView = { species: null, wswhLoad: 'S' }; // Hardware tab toggles (not saved)
 
     function notifyChange() {
       if (lockGuard()) return; // locked: the engineer decides first (unlock and keep, or undo)
       if (onInputChange) onInputChange();
+      if (refreshSharedNote) refreshSharedNote();
       if (refreshLineResults) { clearTimeout(resultsTimer); resultsTimer = setTimeout(() => refreshLineResults && refreshLineResults(), 400); }
     }
 
@@ -231,6 +234,7 @@ export const shearWallDesign = {
       clearEl(container);
       if (elevationHandle) { elevationHandle.destroy(); elevationHandle = null; }
       refreshLineResults = null;
+      refreshSharedNote = null;
 
       refreshLockState();
       const lock = renderLockBar();
@@ -943,8 +947,34 @@ export const shearWallDesign = {
       elevationHandle.showResults(lineOut);
     }
 
+    // §4 (user 2026-12-14): a line that shares load with other lines through a DA offset line of resistance — when the
+    // walls of that group differ from the saved item, the DA loads of every line in it change after saving
+    function sharedLineNote(line) {
+      if (!((inputs.refs || {}).diaphragmSources || []).length) return null;
+      const groups = [];
+      for (const src of linkedDaSources()) for (const g of src.sharedLines || []) if (g.lineIds.includes(line.id)) groups.push({ ...g, source: src.id });
+      if (!groups.length) return null;
+      const saved = hooks && hooks.savedInputs ? hooks.savedInputs() : null;
+      const lineOf = (def, id) => ((def && def.directions) || []).flatMap(d => d.lines || []).find(l => l.id === id);
+      const wallsKey = (def, id) => JSON.stringify(((lineOf(def, id) || {}).walls || []).map(w => [w.id, w.levelId, w.position, w.length, w.nailingPattern, w.systemType, w.method, w.wswhWidth, w.openings]));
+      const changed = groups.filter(g => !saved || g.lineIds.some(id => wallsKey(inputs, id) !== wallsKey(saved, id)));
+      if (!changed.length) return null;
+      const names = [...new Set(changed.flatMap(g => g.lineIds.map(id => (lineOf(inputs, id) || {}).name || id)))];
+      const daName = id => { const it = diaphragmItems().find(x => x.id === id); return it ? (it.custom_name || it.customName || it.label || 'Diaphragm Analysis') : 'Diaphragm Analysis'; };
+      return el('div', { 'data-sharednote': line.id, style: { margin: '0 0 0.5rem', padding: '0.35rem 0.6rem', borderLeft: '3px solid var(--stale, #b7791f)', background: 'var(--stale-bg, #fffbeb)', fontSize: '0.8rem' } },
+        '⚠ Lines ' + names.join(', ') + ' share their load through the offset line of resistance ' + [...new Set(changed.map(g => g.name))].join(', ')
+        + ' (' + [...new Set(changed.map(g => daName(g.source)))].join(', ') + '). A wall change on one of them changes the Diaphragm Analysis loads of all of them: '
+        + 'after saving, press "Update from linked items", then check every line of the group.');
+    }
+
     function renderLineContent(line, dir) {
       const panel = el('div', { style: { border: '1px solid var(--border-light)', borderRadius: '6px', padding: '0.75rem' } });
+      // the note follows every edit (the elevation editor changes walls without a full redraw)
+      const sharedSlot = el('div', { 'data-sharedslot': line.id });
+      const fillShared = () => { clearEl(sharedSlot); const n = sharedLineNote(line); if (n) sharedSlot.appendChild(n); };
+      fillShared();
+      refreshSharedNote = fillShared;
+      panel.appendChild(sharedSlot);
 
       const hdr = el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' } });
       hdr.appendChild(el('label', { className: 'form-label', style: { marginBottom: 0 } }, 'Line Name:'));

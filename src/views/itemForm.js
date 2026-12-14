@@ -273,6 +273,8 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
 
   const projectItems = state.items || [];
   formHooks.itemId = state._itemId || null; // a module can leave its own item out of a list of project items
+  // this item's definition as saved (the database copy, not the form) — SWD §4 compares the walls of shared lines with it
+  formHooks.savedInputs = () => { const sv = (state.items || []).find(x => x.id === state._itemId); return sv ? (mod.migrate ? mod.migrate({ ...sv }) : sv).inputs || null : null; };
   // Results of another project item as they are now (recalculated from the saved items; user 2026-12-10: SWD reads its
   // linked DA items this way — no "open and save them once"). Kept until this item is saved again: a DA takes seconds,
   // so it is never recalculated per edit.
