@@ -28,7 +28,7 @@ Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-c
    neighbours unchanged), a wall line inside a diaphragm that is not its support (+1,000 lb on that line), full depth or
    between two grids; also edge support lines and free ends (26998 Roof O, A, M, P). Refused with a message: offset wall
    lines (item 2 above).
-**Round 2026-12-14 item 1 (uncommitted, branch `swd-da-round-2026-12b`):** loads from an adjacent diaphragm
+**Round 2026-12-14 item 1 (branch `swd-da-round-2026-12b`, committed 142b2db, pushed 2026-12-15; PR after #11 merges):** loads from an adjacent diaphragm
 (guide section "Loads from an adjacent diaphragm"; `tdAdjacentLoads.js`). User rules: entered in kips at 1.0E / 1.0W;
 × k_D / k_C like the own load, never Ω₀; applied as a line load (klf) on a grid between two cross grids (review 12-15). Book doc unchanged
 (649 values), items without point loads unchanged (no field added). 2026-12-15: loads on a support line / wall line /
