@@ -8,7 +8,7 @@ import { parsePlan, planErrors, sheathedArea, tdFrame, dirOf } from './tdGeometr
 import { TD_FLOW } from './tdFlow.js';
 import { TD_SCHEMA, migrateItem, normalizeInputs } from './tdMigrate.js';
 import { defaultInputs } from './tdModel.js';
-import { renderPlanEditor, newEditorState, drawPlan, renderLoadList } from './tdPlanEditor.js';
+import { renderPlanEditor, newEditorState, drawPlan, renderLoadList, renderAdjacentLoadList } from './tdPlanEditor.js';
 import { swdExtract, linkedWalls, guessDir, swdWallShares, wallsAbove } from './tdWallLink.js';
 import { omega0Of } from './shearWallCalc.js';
 import { renderAnalysis } from './tdViews.js';
@@ -16,6 +16,8 @@ import { daPdfSections } from './tdReport.js';
 import { toolValue } from './tdBookKeys.js';
 import { loadCases, basicCase, wallShares, lineGroups, aboveLoads } from './tdBasicShear.js';
 import { runTds, CLOSURE_TOL } from './tdDerive.js';
+import { adjacentLoadsOf } from './tdAdjacentLoads.js';
+import { byName } from '../naturalSort.js';
 import { tdFields, members, netChecks, CLOSURE_REL, CLOSURE_LB } from './tdNet.js';
 import { closeCase } from './tdClosure.js';
 import { cantileverLimits, CANTILEVER_LIMITS_VERIFY } from './tdLimits.js';
@@ -100,9 +102,11 @@ const SHEATHING = [['wsp', 'Wood structural panels'], ['lumber_straight_single',
 // The plan with the walls of the linked Shear Wall Design item (if any) in place of the typed walls
 export function planWithLinks(inputs, refs = {}) {
   const base = parsePlan(inputs);
-  if (!refs.wallSource) return { plan: base, link: null };
+  // loads from an adjacent diaphragm (item 1, user 2026-12-14) — on the plan for the drawings and the analysis
+  const withAdj = p => { const al = adjacentLoadsOf(p, inputs); p.adjacentLoads = al.loads; p.adjacentIssues = al.issues; return p; };
+  if (!refs.wallSource) return { plan: withAdj(base), link: null };
   const link = linkedWalls(inputs, base, refs.wallSource);
-  const plan = parsePlan({ ...inputs, walls: link.walls });
+  const plan = withAdj(parsePlan({ ...inputs, walls: link.walls }));
   // walls of the story above (step 5; drawn and checked, no force yet)
   link.above = wallsAbove(plan, refs.wallSource, link, inputs);
   plan.wallsAbove = link.above.walls;
@@ -114,7 +118,7 @@ export function planWithLinks(inputs, refs = {}) {
 // opts (tests only): superposeFrom — number of load lines from which a TD is run as superposed single-load runs
 export function calcAll(inputs, refs = {}, opts = {}) {
   const { plan, link } = planWithLinks(inputs, refs);
-  const issues = [...planErrors(plan), ...(link ? link.issues : []), ...(link && link.above ? link.above.issues : []), ...offsetLinePaths(plan)];
+  const issues = [...planErrors(plan), ...(link ? link.issues : []), ...(link && link.above ? link.above.issues : []), ...offsetLinePaths(plan), ...(plan.adjacentIssues || [])];
   // shared grids (user 2026-11-05): a grid here that the owner item does not have
   if (refs.gridSource) {
     const loc = localOnlyGrids(inputs, refs.gridSource);
@@ -132,7 +136,7 @@ export function calcAll(inputs, refs = {}, opts = {}) {
       warnings.push({ code: 'no-load-' + k, warn: true, msg: `No ${k === 'E' ? 'seismic' : 'wind'} load entered — add one on Setup → ${page}, or press "No ${k === 'E' ? 'seismic' : 'wind'} load" there.` });
   // a wall above whose force cannot be carried is a plan error (user 2026-11-05: it was only a warning and the case then
   // failed on open member runs with no reason given)
-  const blocking = new Set(['above-collector-inside', 'above-no-diaphragm']);
+  const blocking = new Set(['above-collector-inside', 'above-no-diaphragm', 'adj-no-diaphragm']);
   errors.push(...an.issues.filter(i => blocking.has(i.code)).map(i => ({ ...i, warn: false })));
   warnings.push(...an.issues.filter(i => !blocking.has(i.code)).map(i => ({ ...i, warn: true })));
   const frames = new Map(plan.tds.map(t => [t.id, tdFrame(t)]));
@@ -204,7 +208,7 @@ export function calcAll(inputs, refs = {}, opts = {}) {
   // Diaphragm level with walls above (step 7, user 2026-11-05): k_D·A + Ω₀·T (×1.25) = k_D × (the run with the walls
   // above × Ω₀ / k_D) — the analysis is linear, so one more run of the same plan gives it with the same members and
   // fields. Kept in memory only (not enumerable, so it is not stored; results are regenerated on open).
-  if (!opts.noLevelD && an.cases.some(cs => cs.kind === 'E' && (cs.above || []).some(a => a.V))) {
+  if (!opts.noLevelD && an.cases.some(cs => cs.kind === 'E' && (cs.above || []).some(a => a.V && a.kind !== 'adjacent'))) { // adjacent loads take k_D, not Ω₀
     const fl = res.forceLevels;
     const d = calcAll(inputs, refs, { ...opts, noLevelD: true, aboveScaleE: fl.transfer / fl.diaphragm });
     Object.defineProperty(res, 'levelD', { value: ((d.analysis && d.analysis.cases) || []).filter(c => c.kind === 'E'), enumerable: false });
@@ -422,21 +426,30 @@ export function analyse(plan, q, link, swd, opts = {}) {
     const sg = lc.loads.length && String(lc.loads[0].acts).startsWith('-') ? -1 : 1;
     const above = ab.filter(w => w.dir === lc.dir).map(w => ({ mark: w.mark, line: w.line, kind: w.kind, gridId: w.gridId, axis: w.axis, at: w.at,
       from: w.from, to: w.to, V: vOf(w, lc.kind), swdWallId: w.swdWallId, swdLineId: w.swdLineId, collector: w.collector || null, own: !!w.own }));
+    // loads from an adjacent diaphragm (item 1): a line load on their grid, carried like a wall above that ends here (the
+    // grid's member into the diaphragm), at 1.0 in every run — never × aboveScaleE (Ω₀): the diaphragm level gives k_D ×
+    for (const p of plan.adjacentLoads || []) if (p.dir === lc.dir && p.loadKind === lc.kind)
+      above.push({ mark: p.mark, line: p.line, kind: 'adjacent', gridId: p.gridId, axis: p.axis, at: p.at, from: p.from, to: p.to,
+        fromName: p.fromName, toName: p.toName, klf: p.klf, V: p.V, collector: null, sheathed: p.sheathed, own: false, note: p.note });
     // with collector loads into the diaphragms spanning across them (G7) and the walls above that end here (step 6)
     const { c, lf } = basicCase(plan, lc, { q, above: aboveLoads({ above, sigma: sg }) });
     issues.push(...c.issues, ...lf.issues);
     // a wall whose force could not be placed (user 2026-11-05): no source on its member (it would leave the run open), and
     // the case is held from Shear Wall Design — its line forces would miss that force (FAILED check in calcAll)
     for (const m of c.aboveMissed || []) for (const a of above) if (a.mark === m.mark && a.gridId === m.gridId) a.missed = true;
-    if ((c.aboveMissed || []).length) c.failed = 'the force of ' + [...new Set(c.aboveMissed.map(m => m.mark))].join(', ') + ' (walls above) cannot be placed in a diaphragm';
+    const isAdj = m => above.some(a => a.kind === 'adjacent' && a.mark === m.mark && a.gridId === m.gridId);
+    if ((c.aboveMissed || []).length) c.failed = 'the force of ' + [...new Set(c.aboveMissed.map(m => m.mark))].join(', ')
+      + (c.aboveMissed.every(m => isAdj(m)) ? ' (adjacent diaphragm load)' : c.aboveMissed.some(m => isAdj(m)) ? ' (walls above / adjacent diaphragm load)' : ' (walls above)') + ' cannot be placed in a diaphragm';
+    for (const m of (c.aboveMissed || []).filter(isAdj))
+      issues.push({ code: 'adj-no-diaphragm', msg: `Adjacent diaphragm load ${m.mark} (${lc.kind === 'E' ? 'seismic' : 'wind'} along ${lc.dir}) is on grid ${m.line}, but no diaphragm of that case spans across grid ${m.line} (it is a support line or outside every diaphragm) — its force cannot be carried. Pick the grid that runs into the diaphragm.` });
     // one message per line (its walls listed)
-    const inside = (c.aboveMissed || []).filter(m => m.reason === 'inside');
+    const inside = (c.aboveMissed || []).filter(m => m.reason === 'inside' && !isAdj(m));
     for (const line of [...new Set(inside.map(m => m.line))]) {
       const ms = inside.filter(m => m.line === line), a = ms[0];
       issues.push({ code: 'above-collector-inside', msg: `Collector of line ${line} (${a.collector.from}–${a.collector.to}) ends inside diaphragm ${[...new Set(ms.flatMap(m => m.diaphragms))].join(', ')} (load along ${lc.dir}): the force of ${ms.map(m => m.mark).join(', ')} would go into only part of its depth. Split that diaphragm at the collector ends — a separate diaphragm on each side, so the ends become chords — or set the collector to the diaphragm edges, or leave it blank for the full depth.` });
     }
     for (const a of (c.aboveMissed || []).filter(m => m.reason === 'own')) issues.push({ code: 'above-no-diaphragm', msg: `Wall ${a.mark} of the story above (line ${a.line}) ends at this floor; its line is set to "into the diaphragm under each wall", but no diaphragm of the ${lc.kind === 'E' ? 'seismic' : 'wind'} case along ${lc.dir} spanning across its grid lies under the wall (${f2(Math.min(a.from, a.to))}–${f2(Math.max(a.from, a.to))}) — its force cannot be carried. Draw the diaphragm under it, or untick the switch (force shared along the grid).` });
-    for (const a of (c.aboveMissed || []).filter(m => m.reason !== 'inside' && m.reason !== 'own')) issues.push({ code: 'above-no-diaphragm', msg: `Wall ${a.mark} of the story above (line ${a.line}) ends at this floor, but no diaphragm of the ${lc.kind === 'E' ? 'seismic' : 'wind'} case along ${lc.dir} spans across its grid (it is outside every diaphragm or on a support line) — its force cannot be carried. Draw the diaphragm across it, or check the line start.` });
+    for (const a of (c.aboveMissed || []).filter(m => m.reason !== 'inside' && m.reason !== 'own' && !isAdj(m))) issues.push({ code: 'above-no-diaphragm', msg: `Wall ${a.mark} of the story above (line ${a.line}) ends at this floor, but no diaphragm of the ${lc.kind === 'E' ? 'seismic' : 'wind'} case along ${lc.dir} spans across its grid (it is outside every diaphragm or on a support line) — its force cannot be carried. Draw the diaphragm across it, or check the line start.` });
     if (lc.loads.some(l => l.mode === 'seismic') && q === null) issues.push({ code: 'no-fx', msg: 'Seismic load: F_x is missing (Setup) — seismic loads are 0.' });
     return { ...c, q, lines: lf.lines, above, issues: undefined };
   });
@@ -809,6 +822,8 @@ export const diaphragmAnalysis = {
       sec.appendChild(el('p', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', margin: '0 0 0.2rem' } },
         'Seismic F_x / ΣA puts q = F_x / ΣA on the sheathed area (the load follows the sheathed depth; openings carry nothing). All E loads of one direction form one load case, 1.0E.'));
       sec.appendChild(renderLoadList(inputs, 'E', refresh));
+      sec.appendChild(el('div', { className: 'section-header', style: { marginTop: '1rem' } }, 'Loads from an adjacent diaphragm'));
+      sec.appendChild(renderAdjacentLoadList(inputs, 'E', refresh));
       return sec;
     }
 
@@ -836,6 +851,8 @@ export const diaphragmAnalysis = {
         + 'Without an opening only the net load counts; at an opening each band takes its own strip (book Ex 5.1). A line load (plf) on a chosen edge is also possible. '
         + 'All W loads of one direction form one load case, 1.0W as entered.'));
       sec.appendChild(renderLoadList(inputs, 'W', refresh));
+      sec.appendChild(el('div', { className: 'section-header', style: { marginTop: '1rem' } }, 'Loads from an adjacent diaphragm'));
+      sec.appendChild(renderAdjacentLoadList(inputs, 'W', refresh));
       return sec;
     }
 
@@ -909,7 +926,7 @@ export const diaphragmAnalysis = {
               const axis = l.dir === 'y' ? 'x' : 'y', cross = axis === 'x' ? 'y' : 'x';
               const put = (k, v) => { const cur = { ...(wl.lineGrid[l.lineId] || {}) }; cur[k] = v; if (!cur.gridId && !cur.fromId && !cur.toId) delete wl.lineGrid[l.lineId]; else wl.lineGrid[l.lineId] = cur; refresh(true); };
               const pick = (ax, k, blank) => el('select', { className: 'form-select', style: { width: 'auto', fontSize: '0.78rem' }, 'data-linegrid': l.name + ':' + k, onChange(e) { put(k, e.target.value); } },
-                el('option', { value: '' }, blank), ...inputs.grids.filter(g => g.axis === ax && !g.ref).map(g => el('option', { value: g.id, selected: set[k] === g.id }, g.name)));
+                el('option', { value: '' }, blank), ...inputs.grids.filter(g => g.axis === ax && !g.ref).sort(byName).map(g => el('option', { value: g.id, selected: set[k] === g.id }, g.name)));
               return el('td', { style: { whiteSpace: 'nowrap' } }, pick(axis, 'gridId', 'by name'), ' ', pick(cross, 'fromId', 'from —'), ' – ', pick(cross, 'toId', 'to —'));
             })(),
             el('td', { className: 'mono', style: { color: 'var(--ink-secondary)' } }, l.grid ? ((l.bands || []).length ? l.bands.map(([a, b]) => f2(a) + '–' + f2(b)).join(', ') : 'not on this level') : '—'),

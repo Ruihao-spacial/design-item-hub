@@ -215,6 +215,8 @@ input:disabled, select:disabled { background: var(--surface); color: var(--ink-t
 /* --- Item row --- */
 .item-row { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; align-items: center; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border-light); transition: background 0.1s; }
 .item-row:hover, .item-row:focus-within { background: var(--accent-bg); }
+/* active rows on the project page (user 2026-12-15): row number · name · actions · grab bar */
+.item-row.item-row-ordered { grid-template-columns: auto 1fr auto auto; }
 .item-row .item-info { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
 .item-open-button { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .item-row .item-title { font-weight: 500; font-size: 0.9rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }

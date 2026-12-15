@@ -9,6 +9,7 @@ import { ftaoCapacityLbf, ftaoDesign, ftaoLoadTypes } from './shearWallFtaoAdapt
 import { wallDeflection, wallDeflectionAtShare, postArea, driftLimit } from './shearWallDeflection.js';
 import { lineChecks } from './shearWallChecks.js';
 import { isWswh, wswhWidthIn, wswhWidthFt, lookupWswh, stackedBaseCheck, selectWswhAnchor, RAISED_ANCHOR, tssKitAnchor, panelPostOf, conditionLabel, familyOf } from './shearWallWswh.js';
+import { lineLevels } from './shearWallTypes.js';
 
 // Records which calc produced a stored results snapshot (results are always regenerated for display)
 export const CALC_VERSION = 'v27'; // v27 (2026-11-10): stacked WSWH base moment M = V₁·h₁ + V₂·(h₂ + d) at story heights (V₂·H₁ was counted twice), M_allow / Δ / T from Table 07 (p. 50), floor depth = Setup floor plate depth only, P over the stacked table basis = warning. v26 (2026-11-10): overturning height = FTF + floor plate depth below the wall (levels[i+1].floorPlateDepth, ground = inputs.groundDepth); strap table from that depth; blank depth = as before. v25 (2026-11-09): post capacity = F_c′ × A (no sill bearing check on any post; FTAO plate bearing no longer fails a wall; Δ_c kept in deflection); C_b = 1.0 for l_b ≥ 6 in. v24 (2026-10-27): distribution warning dist_low_share (share < capacity share, shear D/C < 0.10); WSWH stacked 2nd-story rod arm B = Table 05-C B_stacked_in. v23 (2026-10-14): drift lateral only; Δa = δ_LRFD × T / T_LRFD (segmented + FTAO); δ(V) per wall type, no stored k
@@ -308,7 +309,23 @@ export function wswhDeltaAt(x, lt, Vk) {
   return x.DcapL[lt] * Vk * 1000 / x.VcapL[lt];
 }
 
+// A line with its own wall heights (item 2, user 2026-12-14) is calculated with its levels: lines are independent, so
+// the line runs alone with those story heights and its result takes the place of the shared run's. Lines without an
+// override come from the shared run unchanged.
 export function calcAll(inputs) {
+  const out = calcAllCore(inputs);
+  (inputs.directions || []).forEach((dir, di) => {
+    (dir.lines || []).forEach((line, li) => {
+      const lv = lineLevels(inputs.levels || [], line);
+      if (lv === (inputs.levels || [])) return;
+      const one = calcAllCore({ ...inputs, levels: lv, directions: [{ ...dir, lines: [line] }] });
+      out.perDirection[di].perLine[li] = one.perDirection[0].perLine[0];
+    });
+  });
+  return out;
+}
+
+function calcAllCore(inputs) {
   const levels = inputs.levels || [];
   const sds = inputs.sds;
   const omega0 = omega0Of(inputs);

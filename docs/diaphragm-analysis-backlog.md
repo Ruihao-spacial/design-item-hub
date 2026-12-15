@@ -4,6 +4,35 @@ Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer 
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
 ## Next session — start here (set 2026-12-14, end of session)
+**Next session (set 2026-12-15, user):**
+1. **Export review (round item 4)** — the user reviews how Export PDF / Print Project follow new features, with Claude:
+   which inputs and results each module's `pdfSections` prints, what a new feature must add there, and any gaps found.
+2. **Adjacent diaphragm load on an offset wall line — plan, awaits the user's go** (today refused with `adj-offset-line`):
+   - Why it fails now: an offset wall line is one line of resistance made of walls on two grids (26998 Roof C/D). The
+     closure solver splits the line's force between the two grids by Shear Wall Design's shares, and a strut TD carries
+     the difference across the strip between them. A load put straight onto grid C is counted on C, but the strut TD's
+     load and the split do not see it, so member runs stay open (26998 Roof, grid C: B and C open by ~180 / ~720 lb).
+   - Step 1 (probe, scratch copy): find which method step leaves it out — the group force (Σ of the group's lines), the
+     strut TD's P (tdDerive crossForce on the strut line), or the member source.
+   - Step 2: two variants, each in method terms (never set P from the closure): (A) the load joins the group's force and
+     is shared by SWD's rule like the diaphragm's reactions, the strut TD carries the part that moves to the other grid;
+     (B) the load stays on its own grid's walls (not shared), the strut TD carries nothing for it.
+   - Step 3: compare A / B on scratch copies — book doc (649 values), every local DA item, 26998 Roof C / D / G / H.3 and
+     2nd Floor 2/3, 5/6 — plus a hand statics check; present the table, build the chosen one after the user's go.
+3. **Solve later — 26998 Roof grid 9E:** a load from an adjacent diaphragm on 9E (y 42.5, extent from x 40; it meets
+   only the narrow free end of D6, part 57–66 × 42.5–44, on the same line as grid 9) leaves the x case open by 250 lb on
+   four lines (9, 8, 6, 2). O and P (free ends on the plan edge) close; the cause is not found yet. Probe on a scratch
+   copy first (how the end point at D6's lo enters the TD fields / net members).
+   **What works (checked 2026-12-15, user asked):** a load on any line of resistance that is not an offset wall line goes
+   straight into that line's walls and closes — an interior support line between two diaphragms (+1,000 lb on the line,
+   neighbours unchanged), a wall line inside a diaphragm that is not its support (+1,000 lb on that line), full depth or
+   between two grids; also edge support lines and free ends (26998 Roof O, A, M, P). Refused with a message: offset wall
+   lines (item 2 above).
+**Round 2026-12-14 item 1 (uncommitted, branch `swd-da-round-2026-12b`):** loads from an adjacent diaphragm
+(guide section "Loads from an adjacent diaphragm"; `tdAdjacentLoads.js`). User rules: entered in kips at 1.0E / 1.0W;
+× k_D / k_C like the own load, never Ω₀; applied as a line load (klf) on a grid between two cross grids (review 12-15). Book doc unchanged
+(649 values), items without point loads unchanged (no field added). 2026-12-15: loads on a support line / wall line /
+free end work; offset wall lines refused. Open: 26998 Roof grid 9E (narrow free end of D6) does not close (250 lb on 4 lines).
 **State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits, all pushed; npm test green, book doc 649 /
 649 unchanged). Not deployed: production runs the old code until PR #11 is merged.
 **Done this round (details below, items 5 and 6):** TD pass-through warning (6a); V3 net chord force at a line shared by

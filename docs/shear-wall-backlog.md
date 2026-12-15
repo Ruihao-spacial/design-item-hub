@@ -20,6 +20,15 @@ the local DB (README, Tests).
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
 ## Next session — start here (set 2026-12-14, end of session)
+**Round 2026-12-14 (user list of 7; branch `swd-da-round-2026-12b` off PR #11, uncommitted):** item 7 T/C preview,
+zoom, Forces / Hardware and the combination are kept when the line changes (`elevationView` in the form, view only);
+item 3 "Ω₀" after the size of a support post sized by Ω₀ ASD (`isOmegaPost`, tool + PDF hardware elevation, legend line
+only on such lines) — SWD freeze changes on 11 lines of 10 repo items (elevation + results, PDF hardware, PDF section
+sizes; no results) → baseline rewrite awaits the user's OK; item 2 wall height per line and story (`line.wallHeights`,
+Line tab "Wall height (ft)", placeholder = story height): a line with one is calculated alone with its own story
+heights (`calcAll` → `calcAllCore`), so overturning, h/b, deflection, drift h_sx, wall weight, posts and the elevation
+band all use it; blank = unchanged (freeze identical). Items 5 / 6 (project page order, project print) and DA item 1 —
+see README "Round 2026-12-14". Order: no DB change (hidden order row per project, user 2026-12-15).
 **State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits pushed; npm test green incl. the SWD freeze
 — baseline rewritten 2026-12-10 with the user's OK, only the form part changed). Not deployed yet.
 **Done this round (details in the 2026-12-10 update below):** blank floor plate depth warning (Ground row a note only);

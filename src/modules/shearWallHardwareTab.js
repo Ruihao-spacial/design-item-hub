@@ -253,7 +253,8 @@ export function hardwareBlocks(inputs, view, used) {
       .map(h => [h, POST_SIZES[t].filter(p => used.posts[t][h].has(p.id))])]);
   } else {
     const thicknesses = [...new Set([inputs.wallThickness || '4', ...inputs.directions.flatMap(d => d.lines.map(l => l.wallThickness).filter(Boolean))])];
-    const heights = [...new Set(inputs.levels.map(l => parseFloat(l.floorToFloor) || 0).filter(h => h > 0))];
+    const heights = [...new Set([...inputs.levels.map(l => parseFloat(l.floorToFloor) || 0),
+      ...inputs.directions.flatMap(d => d.lines.flatMap(l => Object.values(l.wallHeights || {}).map(v => parseFloat(v) || 0)))].filter(h => h > 0))];
     if (heights.length === 0) heights.push(10);
     capParts = thicknesses.map(t => [t, heights.map(h => [h, POST_SIZES[t] || POST_SIZES['4']])]);
   }

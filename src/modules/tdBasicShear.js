@@ -149,7 +149,8 @@ export function analyseCase(plan, lc, ctx = {}) {
     const sup = d.supports.map(g => g.at).sort((a, b) => a - b);
     if (sup[0] < lo - EPS || sup[1] > hi + EPS) { issues.push({ code: 'dg-support-out', msg: `Diaphragm ${d.mark}: a support line lies outside it.`, ref: d.id }); continue; }
     // concentrated loads from wall-less collector lines that end in this diaphragm (G7): { at, F (plan sign), line }
-    const points = (ctx.points || []).filter(p => p.dgId === d.id && fin(p.F) && p.at > lo + EPS && p.at < hi - EPS);
+    // (end: a load from an adjacent diaphragm at the free end of this diaphragm — exactly at lo / hi, user 2026-12-15)
+    const points = (ctx.points || []).filter(p => p.dgId === d.id && fin(p.F) && ((p.at > lo + EPS && p.at < hi - EPS) || (p.end && p.at >= lo - EPS && p.at <= hi + EPS)));
     const pts = sortU([lo, hi, ...sup, ...brk, ...loadEnds, ...points.map(p => p.at), ...plan.grids.filter(g => g.axis === ax).map(g => g.at)].filter(v => fin(v) && v >= lo - EPS && v <= hi + EPS));
     // intervals with their bands and band loads at both ends
     const iv = [];
@@ -291,6 +292,8 @@ export function lineForces(plan, cs) {
     const parts = x && x.bands.length ? x.bands.map(b => [b.lo, b.hi]) : [d.across];
     add(gridById.get(sp.gridId), -sp.R, 'diaphragm ' + d.mark, parts);
   }
+  // loads from an adjacent diaphragm applied on this line (a support line): straight into its force, over their stretch
+  for (const a of cs.lineLoads || []) add(gridById.get(a.gridId), a.F, 'adjacent diaphragm ' + a.mark, [[Math.min(a.from, a.to), Math.max(a.from, a.to)]]);
   const hasWall = id => plan.walls.some(w => w.gridId === id);
   const issues = [];
   // hand wall-less lines to their TDs (a few passes: a TD support may itself have no wall)
@@ -465,9 +468,14 @@ export function shareGroup(plan, cs, grp, F, basis = null) {
   }
 }
 
-// The concentrated loads of the walls above that end at this floor, from a case's cs.above (basicCase ctx.above)
+// The concentrated loads of the walls above that end at this floor, from a case's cs.above (basicCase ctx.above), and the
+// loads from an adjacent diaphragm (kind 'adjacent', item 1 2026-12-14) — the same path into the diaphragm
+// The load of a case (lb, plan sign as the line forces sum): the diaphragms' loads + loads from an adjacent diaphragm
+// put straight onto a support line (cs.lineLoads)
+export const caseLoad = cs => cs.diaphragms.reduce((t, d) => t + d.load, 0) * cs.sigma + (cs.lineLoads || []).reduce((t, a) => t + a.F, 0) * cs.sigma;
+
 export function aboveLoads(cs) {
-  return (cs.above || []).filter(a => a.kind === 'transfer' && a.V).map(a => ({ mark: a.mark, line: a.line, gridId: a.gridId, at: a.at, F: (cs.sigma || 1) * a.V, collector: a.collector || null, own: !!a.own, from: a.from, to: a.to }));
+  return (cs.above || []).filter(a => (a.kind === 'transfer' || a.kind === 'adjacent') && a.V).map(a => ({ mark: a.mark, line: a.line, gridId: a.gridId, at: a.at, F: (cs.sigma || 1) * a.V, collector: a.collector || null, own: !!a.own, from: a.from, to: a.to, kind: a.kind, sheathed: a.sheathed || null }));
 }
 
 // Basic field and line forces of a load case, with the concentrated loads of wall-less collectors into the
@@ -480,12 +488,39 @@ export function aboveLoads(cs) {
 export function basicCase(plan, lc, ctx = {}, delta = null) {
   let points = [], c, lf;
   const ext = [], missed = [];
+  // a load from an adjacent diaphragm on a support line of the case (a diaphragm edge, user 2026-12-15) goes straight
+  // into that line's force (lineForces, cs.lineLoads); its member gathers it over from–to (tdMembers.aboveR)
+  const lineLoads = [];
   if ((ctx.above || []).length) {
     const c0 = analyseCase(plan, lc, { ...ctx, points: [] });
     const depthOf = (d, at) => (sectionAt({ diaphragms: [d] }, at, '+').parts[0] || { bands: [] }).bands.reduce((t, b) => t + b.hi - b.lo, 0);
     for (const a of ctx.above) {
       let recv = c0.diaphragms.filter(d => a.at > d.lo + EPS && a.at < d.hi - EPS && !d.supports.some(sp => Math.abs(sp.at - a.at) < EPS))
         .map(d => ({ d, depth: depthOf(d, a.at) })).filter(x => x.depth > EPS);
+      if (a.kind === 'adjacent') {
+        // a load from an adjacent diaphragm (user 2026-12-15): on a line of resistance — a support line, or a grid with
+        // walls of this level — it goes straight to that line (its walls); at the free end of a diaphragm (an overhang
+        // tip at the outline edge) it is a concentrated load just inside that end
+        if (plan.walls.some(w => w.gridId === a.gridId) || c0.diaphragms.some(d => d.supports.some(sp => sp.gridId === a.gridId || Math.abs(sp.at - a.at) < EPS))) {
+          lineLoads.push(a); continue;
+        }
+        if (!recv.length) {
+          const ends = c0.diaphragms.filter(d => Math.abs(a.at - d.lo) < 0.01 || Math.abs(a.at - d.hi) < 0.01)
+            .map(d => { const atLo = Math.abs(a.at - d.lo) < 0.01, at = atLo ? d.lo : d.hi;
+              return { d, at, depth: (sectionAt({ diaphragms: [d] }, at, atLo ? '+' : '-').parts[0] || { bands: [] }).bands.reduce((t, b) => t + b.hi - b.lo, 0) }; })
+            .filter(x => x.depth > EPS);
+          if (ends.length) {
+            const tot = ends.reduce((t, x) => t + x.depth, 0);
+            for (const x of ends) ext.push({ dgId: x.d.id, at: x.at, F: a.F * x.depth / tot, line: a.line, mark: a.mark, ext: true, end: true });
+            continue;
+          }
+        }
+      }
+      // a load from an adjacent diaphragm: only the sheathing on its stretch of the grid takes it, shared by that depth
+      if (a.kind === 'adjacent' && a.sheathed && recv.length) {
+        const bandsOf = d => (sectionAt({ diaphragms: [d] }, a.at, '+').parts[0] || { bands: [] }).bands;
+        recv = recv.map(x => ({ ...x, depth: bandsOf(x.d).reduce((t, b) => t + Math.max(0, Math.min(b.hi, a.sheathed.hi) - Math.max(b.lo, a.sheathed.lo)), 0) })).filter(x => x.depth > EPS);
+      }
       // collector from–to (option 2): only the diaphragms lying between its ends take the force; a diaphragm the stretch
       // ends inside cannot (its load would be on part of its depth — that is a TD case)
       if (a.collector) {
@@ -511,6 +546,7 @@ export function basicCase(plan, lc, ctx = {}, delta = null) {
   }
   for (let stage = 0; stage < 8; stage++) {
     c = analyseCase(plan, lc, { ...ctx, points });
+    c.lineLoads = lineLoads;
     lf = lineForces(plan, c);
     const next = [...ext];
     for (const e of lf.lines) if (e.intoDiaphragm) {

@@ -12,6 +12,8 @@ import { el } from '../utils.js';
 import { groupMessages, renderMessages } from './tdMessages.js';
 import { planBounds, spanAxis, DIR_LABEL, splitRegion, partName, diaphragmArea, parsePlan, gridReaches } from './tdGeometry.js';
 import { loadProfile, loadKind } from './tdBasicShear.js';
+import { byName, compareNames } from '../naturalSort.js';
+import { adjacentSpanText, adjacentLoadsOf, gridCrossesOutline, onGridInside } from './tdAdjacentLoads.js';
 import { newGrid, newOpening, newWall, newTd, newDiaphragm, newPart, newLoad, newSegment, nextMark, uid } from './tdModel.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -718,6 +720,29 @@ export function drawPlan(plan, state, errors, opts = {}) {
       svg('title', null, 'Collector on line ' + w.line + ': ' + c.from + '–' + c.to)));
   }
 
+  // loads from an adjacent diaphragm (item 1): a line load along its grid over its stretch — a pink strip beside the
+  // grid with arrows in the sense of the entered loads of that direction, labelled with its klf
+  for (const p of (plan.adjacentLoads || []).filter(x => x.dir === dir)) {
+    const vert = p.axis === 'x', col = '#be185d', off = 9;
+    const host = plan.loads.find(l => (l.acts.endsWith('x') ? 'x' : 'y') === p.dir);
+    const sgn = (host && String(host.acts).startsWith('-') ? -1 : 1) * Math.sign(p.V || 1);
+    const [x1, y1, x2, y2] = vert ? [v.sx(p.at) - off, v.sy(p.from), v.sx(p.at) - off, v.sy(p.to)] : [v.sx(p.from), v.sy(p.at) + off, v.sx(p.to), v.sy(p.at) + off];
+    const grp = svg('g', { 'data-adjload': p.mark, 'pointer-events': 'none' },
+      svg('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': 2 }));
+    const len = Math.hypot(x2 - x1, y2 - y1), n = Math.max(2, Math.min(12, Math.floor(len / 22)));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, ax = x1 + (x2 - x1) * t, ay = y1 + (y2 - y1) * t;
+      // arrowhead along the grid: screen y runs down, so +y points up
+      grp.appendChild(vert ? svg('path', { d: sgn > 0 ? `M${ax} ${ay - 5} l-3.5 6 l7 0 z` : `M${ax} ${ay + 5} l-3.5 -6 l7 0 z`, fill: col })
+        : svg('path', { d: sgn > 0 ? `M${ax + 5} ${ay} l-6 -3.5 l0 7 z` : `M${ax - 5} ${ay} l6 -3.5 l0 7 z`, fill: col }));
+    }
+    const lx = (x1 + x2) / 2 + (vert ? -6 : 0), ly = (y1 + y2) / 2 + (vert ? 0 : 14);
+    grp.appendChild(text(lx, ly, p.mark + ' ' + (Math.round(p.klf * 1000) / 1000) + ' klf', { fill: col, 'font-size': 10, 'font-weight': 700, 'text-anchor': vert ? 'end' : 'middle' }));
+    grp.appendChild(svg('title', null, 'Load from an adjacent diaphragm ' + p.mark + ': ' + (Math.round(p.V) / 1000) + ' k 1.0' + p.loadKind + ' on grid ' + p.line
+      + ' as a line load of ' + (Math.round(p.klf * 1000) / 1000) + ' klf, ' + adjacentSpanText(p)));
+    g.appendChild(grp);
+  }
+
   // loads of this direction (line loads: arrows along their edge)
   const notes = [];
   for (const l of plan.loads.filter(x => (x.acts.endsWith('x') ? 'x' : 'y') === dir)) {
@@ -1065,6 +1090,71 @@ export function renderLoadList(inputs, kind, refresh) {
   return box;
 }
 
+// Loads from an adjacent diaphragm that is not modelled (item 1, user 2026-12-14; one list per load kind, 2026-12-15):
+// direction, grid (along the load), load in kips at 1.0 (unfactored), applied as a line load (klf) between two cross
+// grids (blank = the full depth). Stored in inputs.adjacentLoads (tdAdjacentLoads.js has the rules).
+export function renderAdjacentLoadList(inputs, kind, refresh) {
+  const box = el('div', { 'data-adjloads': kind });
+  const word = kind === 'E' ? 'seismic' : 'wind';
+  const issBox = el('div', { 'data-adjissues': kind }); // right under the section title
+  box.appendChild(issBox);
+  box.appendChild(el('p', { style: { ...small, margin: '0 0 0.3rem' } },
+    'The reaction of a diaphragm that is not drawn here (e.g. an addition on one side of the house), entered as its size in kips at 1.0' + kind + ' (unfactored) — it always acts in the same direction as the ' + word + ' load — and applied as a line load '
+    + 'on a grid that runs along the load, between two grids across it (blank = the full depth of the diaphragm). The grid\'s member carries it into the diaphragm. '
+    + 'It is part of this level\'s own load: diaphragm level × k_D, collector level × k_C — never × Ω₀. It acts with the load case and is reversed with it.'));
+  const list = inputs.adjacentLoads || [];
+  const mine = list.filter(p => (p.kind === 'W' ? 'W' : 'E') === kind);
+  if (!mine.length) box.appendChild(el('p', { style: small }, 'None.'));
+  // the plan as analysed: grid pickers name grids off the plan; this list's problems are shown here (user 2026-12-15)
+  let plan = null;
+  try { plan = parsePlan(inputs); } catch { plan = null; }
+  if (plan && mine.length) {
+    const ids = new Set(mine.map(p => p.id));
+    const iss = adjacentLoadsOf(plan, { ...inputs, adjacentLoads: list }).issues.filter(x => ids.has(x.ref));
+    for (const x of iss) issBox.appendChild(el('div', { 'data-adjissue': x.code, style: { fontSize: '0.8rem', margin: '0 0 0.3rem', color: x.warn ? 'var(--ink-secondary)' : 'var(--fail)' } }, (x.warn ? 'ⓘ ' : '✗ ') + x.msg));
+  }
+  const gById = id => (plan ? plan.gridById.get(id) : null);
+  // grid picker with a note on the grids that cannot be used (off the plan / not on the outline along the chosen grid)
+  const noteSelect = (axis, value, onPick, blank, noteOf) => {
+    const sel = gridSelect(inputs, axis, value, onPick, blank);
+    if (plan) for (const o of sel.querySelectorAll('option')) {
+      const n = o.value ? noteOf(gById(o.value)) : '';
+      if (n) { o.textContent += ' — ' + n; o.setAttribute('data-off', '1'); }
+    }
+    return sel;
+  };
+  for (const p of mine) {
+    const dir = p.dir === 'x' ? 'x' : 'y', gAxis = dir === 'y' ? 'x' : 'y', cross = gAxis === 'x' ? 'y' : 'x';
+    const ga = inputs.grids.find(g => g.id === p.fromId), gb = inputs.grids.find(g => g.id === p.toId), gl = inputs.grids.find(g => g.id === p.gridId);
+    const L = ga && gb ? Math.abs(Number(ga.at) - Number(gb.at)) : null;
+    const k = Number(p.kips);
+    // a cross grid whose crossing with the chosen grid is outside the outline
+    const crossNote = cg => { const host = gById(p.gridId); if (!cg || !Number.isFinite(cg.at)) return ''; if (!host) return gridCrossesOutline(plan, cg) ? '' : 'off the plan';
+      return onGridInside(plan, host, cg.at) ? '' : 'outside the outline on grid ' + (host.name || '?'); };
+    const klf = Number.isFinite(k) && L > 0 ? Math.round(k / L * 1000) / 1000 : null;
+    box.appendChild(el('div', { 'data-adjload': p.mark || p.id, style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', border: '1px solid var(--border-light)', borderRadius: '6px', padding: '6px', marginBottom: '6px', maxWidth: '860px' } },
+      textInput(p, 'mark', refresh, '48px'),
+      el('span', { style: small }, 'load along'),
+      choose([['y', 'y ↕'], ['x', 'x ↔']], dir, v => { if (v !== p.dir) { p.dir = v; p.gridId = ''; p.fromId = ''; p.toId = ''; } refresh(true); }),
+      numInput(p, 'kips', refresh, '64px', { 'data-adjkips': '1', step: '0.1', min: '0' }), el('span', { style: small, title: 'Its size: it always acts in the same direction as the ' + word + ' load along ' + dir + ' (both senses are analysed).' }, 'k (1.0' + kind + ', same direction as the ' + word + ' load)'),
+      el('span', { style: small }, 'applied as a line load on grid'),
+      noteSelect(gAxis, p.gridId, id => { p.gridId = id; refresh(true); }, '—', g => (g && !gridCrossesOutline(plan, g) ? 'off the plan' : '')),
+      el('span', { style: small }, 'between grid'),
+      noteSelect(cross, p.fromId, id => { p.fromId = id; refresh(true); }, 'edge', g => crossNote(g)),
+      el('span', { style: small }, 'and'),
+      noteSelect(cross, p.toId, id => { p.toId = id; refresh(true); }, 'edge', g => crossNote(g)),
+      el('span', { className: 'mono', 'data-adjklf': '1', style: { fontSize: '0.8rem' } }, klf !== null ? '= ' + klf + ' klf' : (gl && !p.fromId && !p.toId ? '(full depth)' : '')),
+      el('input', { type: 'text', value: p.note || '', placeholder: 'note (source)', style: { width: '140px' }, onChange(e) { p.note = e.target.value; refresh(true); } }),
+      delBtn(() => { list.splice(list.indexOf(p), 1); if (!list.length) delete inputs.adjacentLoads; refresh(true); }, 'Delete load')));
+  }
+  box.appendChild(el('button', { type: 'button', className: 'btn btn-sm', 'data-addadj': kind, onClick() {
+    if (!inputs.adjacentLoads) inputs.adjacentLoads = [];
+    inputs.adjacentLoads.push({ id: uid('al'), mark: 'AL' + (inputs.adjacentLoads.length + 1), dir: 'y', kind, gridId: '', kips: '', fromId: '', toId: '', note: '' });
+    refresh(true);
+  } }, '+ Load from an adjacent diaphragm (' + word + ')'));
+  return box;
+}
+
 // ── property panel ──
 function numInput(obj, key, refresh, width = '64px', attrs = {}) {
   return el('input', { type: 'number', step: 'any', value: obj[key] ?? '', style: { width }, ...attrs,
@@ -1077,7 +1167,7 @@ function textInput(obj, key, refresh, width = '56px') {
 function gridSelect(inputs, axis, value, onPick, blank = '—') {
   const sel = el('select', { className: 'form-select', style: { width: 'auto', padding: '2px 4px' }, onChange(e) { onPick(e.target.value); } });
   sel.appendChild(el('option', { value: '' }, blank));
-  inputs.grids.filter(g => !axis || g.axis === axis).forEach(g => sel.appendChild(el('option', { value: g.id }, (g.axis === 'x' ? '↕ ' : '↔ ') + (g.name || '?'))));
+  inputs.grids.filter(g => !axis || g.axis === axis).sort(byName).forEach(g => sel.appendChild(el('option', { value: g.id }, (g.axis === 'x' ? '↕ ' : '↔ ') + (g.name || '?'))));
   setSelect(sel, value && inputs.grids.some(g => g.id === value && (!axis || g.axis === axis)) ? value : '');
   return sel;
 }
@@ -1399,8 +1489,9 @@ function wallsPanel(box, inputs, plan, state, refresh, select, wallsLinked) {
           const onGrid = v => cross.find(g => Math.abs(g.at - v) < 1e-6);
           const opts = [...cross.map(g => { const em = [...edges.entries()].find(([v]) => Math.abs(v - g.at) < 1e-6);
             return { v: 'g:' + g.id, at: g.at, t: g.name + ' (' + fmt(g.at) + ')' + (em ? ' — edge of ' + [...new Set(em[1])].join(' / ') : '') }; }),
-            ...[...edges.entries()].filter(([v]) => !onGrid(v)).map(([v, ms]) => ({ v: 'e:' + v, at: v, t: 'edge of ' + [...new Set(ms)].join(' / ') + ' (' + cAx + ' ' + fmt(v) + ')' }))]
-            .sort((a, b) => a.at - b.at);
+            ...[...edges.entries()].filter(([v]) => !onGrid(v)).map(([v, ms]) => ({ v: 'e:' + v, at: v, edge: true, t: 'edge of ' + [...new Set(ms)].join(' / ') + ' (' + cAx + ' ' + fmt(v) + ')' }))]
+            // grids in name order (user 2026-12-15), then the diaphragm edges that are not on a grid, by position
+            .sort((a, b) => (a.edge === b.edge ? (a.edge ? a.at - b.at : compareNames(a.t, b.t)) : a.edge ? 1 : -1));
           const curVal = side => (cur[side + 'Id'] ? 'g:' + cur[side + 'Id'] : cur[side + 'At'] !== undefined && cur[side + 'At'] !== '' ? 'e:' + Math.round(Number(cur[side + 'At']) * 1e4) / 1e4 : '');
           const put = (side, val) => {
             const c = { ...(inputs.aboveCollectors[w.swdLineId] || {}) };

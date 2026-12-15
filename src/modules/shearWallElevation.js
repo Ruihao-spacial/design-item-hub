@@ -817,10 +817,13 @@ function drawTransferElements(S) {
     if (pp && layout.showHW) {
       const manual = !!p.postOverride;
       const txt = pp.post ? pp.post.postLabel + (pp.postDC != null ? ' ' + pp.postDC.toFixed(2) : '') + (manual ? MANUAL : '') : 'OVER';
-      const sizeParts = pp.post ? [{ t: pp.post.postLabel + (manual ? MANUAL : '') + (pp.postDC != null ? ' ' : ''), fill: P.ink },
-        ...(pp.postDC != null ? [{ t: pp.postDC.toFixed(2), fill: dcInk(pp.postDC, P) }] : [])] : [{ t: 'OVER', fill: P.fail }];
+      const omega = isOmegaPost(pp); // item 3 (user 2026-12-14): sized for the Ω₀ ASD combination
+      const sizeParts = [...(pp.post ? [{ t: pp.post.postLabel + (manual ? MANUAL : '') + (pp.postDC != null ? ' ' : ''), fill: P.ink },
+        ...(pp.postDC != null ? [{ t: pp.postDC.toFixed(2), fill: dcInk(pp.postDC, P) }] : [])] : [{ t: 'OVER', fill: P.fail }]),
+        ...(omega ? [{ t: ' ' + OMEGA_MARK, fill: P.beam }] : [])];
       size = { attrs: { fill: P.ink, 'font-size': '8', 'font-weight': '600' }, text: partsText(sizeParts), parts: sizeParts, edit,
-        tip: (p.mark || p.id) + ' post: ' + txt + (pp.post ? ' · C ' + kip(pp.envelopeC) + ' / cap ' + kip(pp.post.capacityKips) : '') + (manual ? ' · manual override' : ' · auto') + clickHint };
+        tip: (p.mark || p.id) + ' post: ' + txt + (pp.post ? ' · C ' + kip(pp.envelopeC) + ' / cap ' + kip(pp.post.capacityKips) : '')
+          + (omega ? ' · designed for Ω₀ ASD: C ' + kip(pp.postDesignC) : '') + (manual ? ' · manual override' : ' · auto') + clickHint };
     }
     const lv = g.lv;
     const ys = [lv.bodyY + 13, lv.bodyY + lv.bodyH / 2, lv.bodyY + lv.bodyH - 16].filter(y => y > g.y1 + 8 && y < g.y2 - 4);
@@ -1167,7 +1170,15 @@ function drawWallAuditMarks(S, walls) {
 }
 
 // Legend items (tool HTML row and PDF strip use the same list): { glyph, color, label } | { swatch, label } | { note }
-export function elevationLegendItems(P, { forces, hw, live }) {
+// Item 3 (user 2026-12-14): a member designed with the Ω₀ combination is marked on the elevation. In SWD only support
+// posts (under transfer beams) are sized for max(ASD, Ω₀ ASD) — postGoverns says which one governed.
+export const OMEGA_MARK = 'Ω₀';
+export const isOmegaPost = pp => !!(pp && pp.postGoverns === 'Ω₀ ASD');
+const hasOmegaPost = results => !!(results && typeof results === 'object' && (results.postPaths || []).some(isOmegaPost));
+// item 3 (user 2026-12-15): SWD does not size transfer beams — the legend says so on a line that has one
+const hasBeams = results => !!(results && typeof results === 'object' && (results.beamTransfers || []).length);
+
+export function elevationLegendItems(P, { forces, hw, live, omega, beams }) {
   const items = [];
   if (forces) {
     items.push(['▲', P.tension, 'tension'], ['▼', P.compression, 'compression'], ['Σ', SIGMA_COLOR, 'incl. loads from above'],
@@ -1178,6 +1189,8 @@ export function elevationLegendItems(P, { forces, hw, live }) {
     items.push({ swatch: P.wallPass, label: 'D/C < 0.80' }, { swatch: P.wallWarn, label: '0.80 – 1.00' }, { swatch: P.wallFail, label: '> 1.00 or OVER' });
   }
   items.push(live ? ['✎', P.inkSecondary, 'manual override (click nailing / hardware to change)'] : ['*', P.ink, 'manual override']);
+  if (beams) items.push(['BM', P.beam, 'transfer beam — beam design deferred (not sized here; its reactions, incl. Ω₀, are shown)']);
+  if (hw && omega) items.push([OMEGA_MARK, P.beam, 'post designed for the Ω₀ ASD combination (support of a transfer beam)']);
   if (hw) items.push({ note: 'Wall HW row: HD / strap, then the end post (left end at left, right end at right) · Post HW: post-base hardware, tagged with its post (P-1: …) · beam supports tagged with the beam (BM-1: …) · in the wall: nailing + sheathing D/C' });
   return items.map(it => (Array.isArray(it) ? { glyph: it[0], color: it[1], label: it[2] } : it));
 }
@@ -1481,6 +1494,9 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
   let showForcesOn = false;
   let showHardwareOn = false;
   let wallResults = null;
+  // View state kept by the form across line changes (user 2026-12-14, item 7): zoom, Forces / Hardware, combination,
+  // preview on. View only — never part of the line or the results. Absent (PDF, tests) = the defaults as before.
+  const viewState = (callbacks && callbacks.viewState) || null;
 
   const wrapper = el('div', { className: 'elevation-wrapper', style: { position: 'relative' } });
   const toolbarRow = el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' } });
@@ -1782,13 +1798,13 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
 
   // Zoom (user 2026-11-05): − / + / Fit and Ctrl + wheel about the cursor; the box scrolls both ways. Zoom 1 = fit to the
   // width (the drawing as before). Changes only the view, never the line.
-  let zoom = 1;
+  let zoom = viewState && viewState.zoom > 0 ? viewState.zoom : 1;
   const ZOOM_MIN = 0.5, ZOOM_MAX = 8;
   // Text size of this view (see setTextScale below)
   const TEXT_SCALE_KEY = 'swd.elevationTextScale', TEXT_SCALE_MIN = 0.7, TEXT_SCALE_MAX = 1.6;
   let textScale = 1;
   try { const v = parseFloat(localStorage.getItem(TEXT_SCALE_KEY)); if (v >= TEXT_SCALE_MIN && v <= TEXT_SCALE_MAX) textScale = Math.round(v * 10) / 10; } catch { /* no storage */ }
-  const zoomLabel = el('span', { className: 'mono', style: { fontSize: '0.75rem', minWidth: '3.2em', textAlign: 'center' } }, '100%');
+  const zoomLabel = el('span', { className: 'mono', style: { fontSize: '0.75rem', minWidth: '3.2em', textAlign: 'center' } }, Math.round(zoom * 100) + '%');
   function setZoom(z, anchorPx) {
     const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
     if (Math.abs(nz - zoom) < 1e-9) return;
@@ -1796,6 +1812,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     const ax = anchorPx != null ? anchorPx : (svgContainer.clientWidth || 600) / 2;
     const ftAt = oldPx ? ((svgContainer.scrollLeft + ax) / textScale - GUTTER) / oldPx : null;
     zoom = nz;
+    if (viewState) viewState.zoom = zoom;
     zoomLabel.textContent = Math.round(zoom * 100) + '%';
     drawSVG();
     if (ftAt != null && lastS) svgContainer.scrollLeft = Math.max(0, (GUTTER + ftAt * lastS.layout.pxPerFt) * textScale - ax);
@@ -2611,7 +2628,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     const swatch = (color, label) => el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '3px' } },
       el('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: color } }), label);
     // same item list as the PDF legend (elevationLegendItems)
-    for (const it of elevationLegendItems(LIVE_PALETTE, { forces, hw, live: true })) {
+    for (const it of elevationLegendItems(LIVE_PALETTE, { forces, hw, live: true, omega: hasOmegaPost(wallResults), beams: hasBeams(wallResults) })) {
       if (it.note) legendRow.appendChild(el('span', { style: { whiteSpace: 'normal' } }, it.note));
       else legendRow.appendChild(it.swatch ? swatch(it.swatch, it.label) : item(it.glyph, it.color, it.label));
     }
@@ -2625,13 +2642,14 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     const forcesChk = el('input', { type: 'checkbox', checked: showForcesOn, onChange(e) {
       showForcesOn = e.target.checked;
       if (showForcesOn && !currentCombo) currentCombo = 'governing';
+      saveView();
       buildComboRow();
       drawSVG();
     } });
     comboRow.appendChild(el('label', { style: { display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.85rem', fontWeight: '500', cursor: 'pointer' } }, forcesChk, 'Forces'));
 
     if (showForcesOn) {
-      const sel = el('select', { className: 'form-select', style: { maxWidth: '220px', fontSize: '0.85rem', marginLeft: '0.25rem' }, onChange(e) { currentCombo = e.target.value || 'governing'; renderPropPanel(); drawSVG(); } });
+      const sel = el('select', { className: 'form-select', style: { maxWidth: '220px', fontSize: '0.85rem', marginLeft: '0.25rem' }, onChange(e) { currentCombo = e.target.value || 'governing'; saveView(); renderPropPanel(); drawSVG(); } });
 
       const sampleWall = (wallResults.perLevel || []).flatMap(pl => pl.walls || [])[0];
       const comboKeys = sampleWall && sampleWall.combos ? Object.keys(sampleWall.combos) : [];
@@ -2660,12 +2678,14 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
       if (currentCombo) {
         const opt = sel.querySelector('option[value="' + currentCombo + '"]');
         if (opt) opt.selected = true;
+        else currentCombo = 'governing'; // a combination kept from another line that this line does not have
       }
       comboRow.appendChild(sel);
     }
 
     const hwChk = el('input', { type: 'checkbox', checked: showHardwareOn, onChange(e) {
       showHardwareOn = e.target.checked;
+      saveView();
       buildLegend();
       drawSVG();
     } });
@@ -2688,15 +2708,27 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     drawSVG();
   }
 
+  function saveView() {
+    if (!viewState) return;
+    viewState.preview = !!wallResults;
+    viewState.forces = showForcesOn;
+    viewState.hw = showHardwareOn;
+    viewState.combo = currentCombo;
+  }
+
   function showResults(lineResults) {
     const refreshing = !!wallResults;
     wallResults = lineResults;
     if (wallResults && !refreshing) {
-      showForcesOn = true;
-      showHardwareOn = true;
+      // the overlays as they were on the line shown before (kept view), else both on
+      const kept = viewState && viewState.preview;
+      showForcesOn = kept ? !!viewState.forces : true;
+      showHardwareOn = kept ? !!viewState.hw : true;
+      if (kept && viewState.combo) currentCombo = viewState.combo;
       if (!currentCombo) currentCombo = 'governing';
     }
     handle.hasResults = !!wallResults;
+    saveView();
     buildComboRow();
     renderPropPanel();
     drawSVG();
@@ -2708,6 +2740,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     showHardwareOn = false;
     currentCombo = null;
     handle.hasResults = false;
+    saveView();
     buildComboRow();
     renderPropPanel();
     drawSVG();
@@ -2779,13 +2812,13 @@ const pdfLayoutOpts = (results, mode) => ({
   ...(mode === 'hardware' ? { showForces: false, showHW: !!results } : { showForces: !!results, showHW: false }),
   results: results && typeof results === 'object' ? results : null, combo: 'governing',
 });
-const pdfLegendItems = (mode) => elevationLegendItems(PDF_PALETTE, { forces: mode !== 'hardware', hw: mode === 'hardware', live: false });
+const pdfLegendItems = (mode, results) => elevationLegendItems(PDF_PALETTE, { forces: mode !== 'hardware', hw: mode === 'hardware', live: false, omega: hasOmegaPost(results), beams: hasBeams(results) });
 const LEGEND_MIN_W = 620; // a part is at least this wide so the legend wraps cleanly (the drawing keeps its scale)
 
 // Height / width of a whole-line PDF elevation (layout + legend strip)
 export function pdfElevationAspect(line, levels, width, hasResults, mode = 'forces') {
   const l = computeElevationLayout(line, levels, { width, ...pdfLayoutOpts(hasResults, mode) });
-  const legendH = hasResults ? legendLayout(pdfLegendItems(mode), GUTTER, l.svgW - 10).h + 8 : 0;
+  const legendH = hasResults ? legendLayout(pdfLegendItems(mode, hasResults), GUTTER, l.svgW - 10).h + 8 : 0;
   return (l.totalH + legendH) / l.svgW;
 }
 
@@ -2850,7 +2883,7 @@ export function pdfElevationPartSize(line, levels, results, mode, view) {
   const hasResults = !!results;
   const l = computeElevationLayout(line, levels, { ...pdfLayoutOpts(results, mode), pxPerFt: view.pxPerFt });
   const w = Math.round(Math.max(GUTTER + (view.x1 - view.x0) * view.pxPerFt + 20, hasResults ? LEGEND_MIN_W : 0));
-  const legendH = hasResults ? legendLayout(pdfLegendItems(mode), GUTTER, w - 10).h + 8 : 0;
+  const legendH = hasResults ? legendLayout(pdfLegendItems(mode, results), GUTTER, w - 10).h + 8 : 0;
   const notes = results && typeof results === 'object' ? partNotes(line, levels, results, mode, view) : [];
   return { w, h: Math.round(l.totalH + legendH + notesHeight(notes)) };
 }
@@ -2874,7 +2907,7 @@ export function renderElevationForPdf(line, levels, wallDLTypes, lineResults, wi
   outer.appendChild(win(0, 0, GUTTER));
   outer.appendChild(win(GUTTER, GUTTER + view.x0 * px, bodyW));
   if (lineResults) {
-    const legend = legendLayout(pdfLegendItems(mode), GUTTER, w - 10);
+    const legend = legendLayout(pdfLegendItems(mode, lineResults), GUTTER, w - 10);
     drawSvgLegend(outer, legend, layout.totalH + 8, P);
     // labels moved off the drawing (no free spot): numbered notes under the legend
     const notes = (full.__notes || []).filter(n => n.x >= GUTTER + view.x0 * px - 1 && n.x <= GUTTER + view.x1 * px + 1);
@@ -2889,7 +2922,7 @@ export function renderElevationForPdf(line, levels, wallDLTypes, lineResults, wi
 function renderElevationFullForPdf(line, levels, wallDLTypes, lineResults, width, mode, fixedPx, withLegend) {
   const P = PDF_PALETTE;
   const layout = computeElevationLayout(line, levels, { width, ...pdfLayoutOpts(lineResults, mode), pxPerFt: fixedPx });
-  const legend = lineResults && withLegend ? legendLayout(pdfLegendItems(mode), GUTTER, layout.svgW - 10) : null;
+  const legend = lineResults && withLegend ? legendLayout(pdfLegendItems(mode, lineResults), GUTTER, layout.svgW - 10) : null;
   const totalH = layout.totalH + (legend ? legend.h + 8 : 0);
   const svg = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: layout.svgW, height: totalH, viewBox: '0 0 ' + layout.svgW + ' ' + totalH, 'font-family': ELEV_FONT });
   svg.appendChild(svgEl('rect', { x: 0, y: 0, width: layout.svgW, height: totalH, fill: P.surface }));

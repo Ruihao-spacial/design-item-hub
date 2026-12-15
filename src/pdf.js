@@ -1,14 +1,52 @@
 import { jsPDF } from 'jspdf';
 import { formatDate } from './utils.js';
-import { uploadCalcSheet } from './db.js';
 import { currentOutputs, linkProblems, withResultsCache } from './results.js';
 import { daProblemRows } from './modules/shearWallDaStatus.js';
 import { richRuns } from './richText.js';
 
+// One calculation (Export PDF in the item form, PDF on a project-page row)
 export async function exportItemPdf(project, item, mod, { saveToStorage = true, items = [] } = {}) {
+  const { blob, item: printed } = await buildPdf(project, [{ item, mod }], { items });
+  download(blob, (project.displayNumber || project.projectNumber) + '_' + mod.id + '.pdf');
+  if (saveToStorage) {
+    try {
+      const { uploadCalcSheet } = await import('./db.js'); // loaded here so buildPdf runs without the database (tests)
+      await uploadCalcSheet(project.projectNumber, printed.id, blob);
+    } catch (e) {
+      console.error('Failed to archive PDF to storage:', e);
+    }
+  }
+}
+
+// Project print (user 2026-12-14, item 6): the ticked calculations in the page order in one PDF — a cover sheet with
+// the contents (sheet numbers), then each calculation exactly as its own Export PDF prints it (its saved Summary /
+// Detailed choice, results recalculated when printed). entries: [{ item, mod }].
+export async function exportProjectPdf(project, entries, { items = [] } = {}) {
+  const { blob } = await buildPdf(project, entries, { items, cover: true });
+  download(blob, (project.displayNumber || project.projectNumber) + '_project.pdf');
+  return blob;
+}
+
+function download(blob, filename) {
+  // Trigger a direct browser download — this is a real website, not a
+  // sandboxed artifact, so <a download> works normally here.
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// The PDF of one or more calculations. Header / footer belong to the calculation on that page; "Sheet i of n" counts
+// the whole file. Returns { blob, item } (item = the last one printed, migrated).
+export async function buildPdf(project, entries, { items = [], cover = false } = {}) {
   // The project-page PDF button passes the stored row — bring its definition up to the current schema first
   // (migrations are idempotent, so items already migrated by the form pass through unchanged)
-  if (mod.migrate && item) item = mod.migrate({ ...item });
+  entries = entries.map(({ item, mod }) => ({ mod, item: mod.migrate && item ? mod.migrate({ ...item }) : item }));
+  let item = cover ? null : entries[0].item, mod = cover ? null : entries[0].mod;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   let pageW = doc.internal.pageSize.getWidth();
   let pageH = doc.internal.pageSize.getHeight();
@@ -16,8 +54,9 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
   let contentW = pageW - 2 * margin;
   let orientation = 'portrait';
   // New page in the given orientation (sizes follow the page)
-  function newPage(orient) {
+  function newPage(orient, next) {
     renderFooter();
+    if (next) { item = next.item; mod = next.mod; }
     orientation = orient || orientation;
     doc.addPage('letter', orientation);
     pageNum++;
@@ -30,7 +69,7 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
   let y = margin;
   let pageNum = 1;
 
-  const isPlaceholder = item.calcVersion === 'PLACEHOLDER_v1' || item.outputs?.calcVersion === 'PLACEHOLDER_v1';
+  const isPlaceholder = () => !!item && (item.calcVersion === 'PLACEHOLDER_v1' || item.outputs?.calcVersion === 'PLACEHOLDER_v1');
 
   function checkPage(needed) {
     if (y + needed > pageH - 72) newPage();
@@ -40,10 +79,10 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
     doc.setFontSize(8);
     doc.setTextColor(100);
     doc.text('Project: ' + (project.displayNumber || project.projectNumber) + ' — ' + project.name, margin, margin - 18);
-    doc.text(item.label || mod.label, margin, margin - 8);
+    doc.text(item ? item.customName || item.label || mod.label : 'Calculation package', margin, margin - 8);
     doc.setDrawColor(180);
     doc.line(margin, margin - 4, pageW - margin, margin - 4);
-    if (isPlaceholder) {
+    if (isPlaceholder()) {
       doc.setFontSize(24);
       doc.setTextColor(220, 180, 60);
       doc.text('PLACEHOLDER', pageW / 2, pageH / 2, { align: 'center', angle: 45 });
@@ -56,6 +95,7 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
     doc.setTextColor(140);
     const footY = pageH - 36;
     doc.line(margin, footY, pageW - margin, footY);
+    if (!item) { doc.text('Date: ' + formatDate(new Date().toISOString()), margin + 160, footY + 12); doc.text('Checked: ____________', margin + 320, footY + 12); return; }
     doc.text('By: ' + (item.enteredBy || '—'), margin, footY + 12);
     doc.text('Date: ' + formatDate(item.updatedAt || item.createdAt), margin + 160, footY + 12);
     doc.text('Checked: ____________', margin + 320, footY + 12);
@@ -135,12 +175,6 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
   const anchors = {}; // section.anchor → page number (line index)
   let indexRefs = []; // { page, x, y, anchor } — page numbers written after all sections
 
-  renderHeader();
-  doc.setFontSize(14);
-  doc.setTextColor(26, 34, 51);
-  doc.text(mod.label, margin, y + 14);
-  y += 28;
-
   async function svgToCanvas(svgElement, w, h) {
     const serializer = new XMLSerializer();
     const svgString = serializer.serializeToString(svgElement);
@@ -161,6 +195,43 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
     return canvas;
   }
 
+  renderHeader();
+  const startSheet = []; // first sheet of each calculation (cover contents)
+  let contentsRows = [];
+  if (cover) {
+    doc.setFontSize(16);
+    doc.setTextColor(26, 34, 51);
+    doc.text('Calculation package', margin, y + 16);
+    y += 30;
+    doc.setFontSize(10);
+    for (const [k, v] of [['Project', (project.displayNumber || project.projectNumber) + ' — ' + (project.name || '')], ['Printed', formatDate(new Date().toISOString())], ['Calculations', String(entries.length)]]) {
+      doc.setTextColor(75); doc.text(k, margin, y + 10); doc.setTextColor(26, 34, 51); doc.text(v, margin + 110, y + 10); y += 15;
+    }
+    y += 12;
+    doc.setFontSize(9); doc.setTextColor(29, 78, 216); doc.text('Contents', margin, y + 10); y += 16;
+    doc.setFontSize(8); doc.setTextColor(100);
+    doc.text('#', margin, y + 8); doc.text('Calculation', margin + 24, y + 8); doc.text('Type', margin + 300, y + 8); doc.text('Sheet', pageW - margin - 40, y + 8);
+    y += 12; doc.setDrawColor(200); doc.line(margin, y, pageW - margin, y); y += 2;
+    doc.setTextColor(26, 34, 51);
+    entries.forEach((e, i) => {
+      checkPage(14);
+      const name = e.item.customName || e.item.label || e.mod.label;
+      doc.text(String(i + 1), margin, y + 9);
+      doc.text(doc.splitTextToSize(name, 270)[0], margin + 24, y + 9);
+      doc.text(e.mod.label, margin + 300, y + 9);
+      contentsRows.push({ page: pageNum, y: y + 9, i });
+      y += 13;
+    });
+  }
+  for (let ei = 0; ei < entries.length; ei++) {
+  if (cover || ei > 0) newPage('portrait', entries[ei]);
+  startSheet[ei] = pageNum;
+  doc.setFontSize(14);
+  doc.setTextColor(26, 34, 51);
+  doc.text(mod.label, margin, y + 14);
+  y += 28;
+
+
   // Same results the form shows: regenerated from the definition when the module opts in
   // (one results cache for both: a linked Diaphragm Analysis is recalculated once)
   const { outputs, problems } = withResultsCache(() => ({
@@ -176,7 +247,7 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
     if (want !== orientation) newPage(want);
     else if (section.pageBreakBefore && y > margin) newPage();
     checkPage(60);
-    if (section.anchor) anchors[section.anchor] = pageNum;
+    if (section.anchor) anchors[ei + ':' + section.anchor] = pageNum;
     if (section.heading) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(15);
@@ -234,7 +305,7 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
           if (col) doc.setTextColor(...col);
           lines.forEach((line, li) => drawRuns(line, margin + colStarts[i], y + 9 + li * 10, 8));
           if (col) doc.setTextColor(26, 34, 51);
-          if (section.lineIndex && i === cells.length - 1 && row.anchor) indexRefs.push({ page: pageNum, x: margin + colStarts[i], y: y + 9, anchor: row.anchor });
+          if (section.lineIndex && i === cells.length - 1 && row.anchor) indexRefs.push({ page: pageNum, x: margin + colStarts[i], y: y + 9, anchor: ei + ':' + row.anchor });
         });
         y += rowH;
       });
@@ -319,8 +390,17 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
       }
     }
   }
+  } // entries
 
   renderFooter();
+
+  // cover contents: the first sheet of each calculation
+  for (const r of contentsRows) {
+    doc.setPage(r.page);
+    doc.setFontSize(8);
+    doc.setTextColor(26, 34, 51);
+    doc.text('Sheet ' + startSheet[r.i], doc.internal.pageSize.getWidth() - margin - 40, r.y);
+  }
 
   // Line index: page numbers of the anchored sections, written on the index page(s) now that they are known
   for (const r of indexRefs) {
@@ -340,25 +420,5 @@ export async function exportItemPdf(project, item, mod, { saveToStorage = true, 
     doc.text('Sheet ' + i + ' of ' + totalPages, pageW - margin, margin - 18, { align: 'right' });
   }
 
-  const blob = doc.output('blob');
-  const filename = (project.displayNumber || project.projectNumber) + '_' + mod.id + '.pdf';
-
-  // Trigger a direct browser download — this is a real website, not a
-  // sandboxed artifact, so <a download> works normally here.
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-
-  if (saveToStorage) {
-    try {
-      await uploadCalcSheet(project.projectNumber, item.id, blob);
-    } catch (e) {
-      console.error('Failed to archive PDF to storage:', e);
-    }
-  }
+  return { blob: doc.output('blob'), item };
 }
