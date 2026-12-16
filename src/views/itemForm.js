@@ -82,7 +82,7 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
   ));
 
   const nameRow = el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' } },
-    el('input', { className: 'form-input', style: { maxWidth: '320px', fontWeight: '600', fontSize: '1.1rem' }, type: 'text',
+    el('input', { className: 'form-input', style: { maxWidth: '720px', flex: '1 1 320px', fontWeight: '600', fontSize: '1.1rem' }, type: 'text',
       placeholder: mod.label, value: customName,
       onInput(e) { customName = e.target.value; markDirty(); } }),
     el('span', { className: 'badge badge-type' }, mod.label),

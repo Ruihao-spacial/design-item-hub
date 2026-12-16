@@ -328,6 +328,29 @@ test('review 2 (comment 3): dragging an edge moves it (snapped value), keeps a r
   assert.equal((html.match(/data-edge="/g) || []).length, 8, '4 edges × (line + square)');
 });
 
+test('prod 26031 (2026-12-15): an edge snapped to a grid keeps the exact grid value (18.4375, not 18.44)', () => {
+  const { setEdge, cutPieces, onGrid } = editorMod;
+  const inputs = defaultInputs();
+  inputs.grids.push(newGrid('B', 'x', 18.4375));
+  const gB = inputs.grids[inputs.grids.length - 1];
+  const d = inputs.diaphragms.find(x => x.dir === 'y'); // 0..100, supports x=0 / x=100
+  const q = d.parts[0];
+  const plan = parsePlan(inputs);
+  const s = snapPoint(plan, 18.5, 50, 10);
+  assert.ok(s.onGridX && s.x === 18.4375, 'the drag snaps to grid B');
+  assert.ok(setEdge(inputs, plan, 'diaphragm', d.id, 'x1', s.x, q.id));
+  assert.equal(q.x1, '18.4375', 'stored exactly on grid B');
+  d.supports[0] = gB.id;
+  assert.ok(!planErrors(parsePlan(inputs)).some(e => e.code === 'dg-supports-out'), 'grid B crosses the diaphragm (E1 gone)');
+  assert.ok(setEdge(inputs, parsePlan(inputs), 'diaphragm', d.id, 'x1', 30.123, q.id));
+  assert.equal(q.x1, '30.12', 'a value off the grids is still rounded to 0.01 ft');
+  assert.equal(onGrid(inputs.grids, 'x', 18.4375), 18.4375, 'raw (string) grids work too');
+  assert.equal(onGrid(inputs.grids, 'y', 18.4375), 18.44, 'only grids of the same axis count');
+  const dx = inputs.diaphragms.find(x => x.dir === 'x');
+  const pieces = cutPieces(parsePlan(inputs), 'x', { x1: 18.4375, x2: 50, y1: 0, y2: 50 }, dx.id);
+  assert.ok(pieces.length && pieces.some(p => p.x1 === 18.4375), 'a drawn piece keeps the grid value too');
+});
+
 // ── module, form and stored data ──
 function openAndSave(inputs) {
   let saved = null;

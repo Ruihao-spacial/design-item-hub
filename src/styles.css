@@ -126,6 +126,10 @@ a:focus-visible, summary:focus-visible, .filter-tab:focus-visible, .clickable-ro
 .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 input:disabled, select:disabled { background: var(--surface); color: var(--ink-tertiary); cursor: not-allowed; }
+/* Every number box shows at least 4 significant figures with a sign (-10.11, 7.654) next to its spinner, whatever
+   inline width the module gives it (user 2026-12-15). ch follows the box's own font; 1.2rem covers the side
+   padding, 18px the spinner and border. */
+input[type=number] { min-width: calc(6.2ch + 1.2rem + 18px); }
 .btn-primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn-danger { color: var(--fail); border-color: var(--fail); }

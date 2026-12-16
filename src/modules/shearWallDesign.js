@@ -597,7 +597,7 @@ export const shearWallDesign = {
       box.appendChild(el('div', { className: 'section-header' }, 'Gravity Loads (D / L / Lr)'));
       const row = el('div', { style: { display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end' } });
       const flItems = (projectItems || []).filter(it => it.type === 'flat_load_calculator' && !it.archived);
-      const flSel = el('select', { className: 'form-select', style: { maxWidth: '260px' }, onChange(e) {
+      const flSel = el('select', { className: 'form-select', style: { maxWidth: '480px' }, onChange(e) {
         if (e.target.value) inputs.refs.flatLoadSource = e.target.value; else delete inputs.refs.flatLoadSource;
         notifyChange(); renderAll();
       } });
@@ -656,7 +656,7 @@ export const shearWallDesign = {
       row.appendChild(field('Sheathing (Ga)', select('sheathing', SHEATHING_TYPES.map(t => [t.id, t.label]), '110px')));
 
       const bsItems = (projectItems || []).filter(it => it.type === 'seismic_base_shear' && !it.archived);
-      const linkSel = el('select', { className: 'form-select', style: { maxWidth: '260px' }, onChange(e) {
+      const linkSel = el('select', { className: 'form-select', style: { maxWidth: '480px' }, onChange(e) {
         if (e.target.value) {
           inputs.refs.baseShearSource = e.target.value;
           const linked = bsItems.find(it => it.id === e.target.value);
@@ -1108,7 +1108,7 @@ export const shearWallDesign = {
         } }, 'Preview T/C');
       hdr.appendChild(previewBtn);
 
-      const copyFromSel = el('select', { className: 'form-select', style: { width: '100px', fontSize: '0.8rem' } });
+      const copyFromSel = el('select', { className: 'form-select', style: { width: 'auto', minWidth: '110px', fontSize: '0.8rem' } });
       copyFromSel.appendChild(el('option', { value: '' }, 'Copy from…'));
       inputs.levels.forEach(lvl => {
         const wallCount = (line.walls || []).filter(w => w.levelId === lvl.id).length;
