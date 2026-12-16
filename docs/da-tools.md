@@ -64,7 +64,7 @@ database.
 - `--write` saves through `save_item` as the local user (`DA_USER_EMAIL` if there are several). Each save is refused —
   and nothing at all is saved — if an item changed since it was read.
 
-## 3. Import an exported project — `scripts/da/importProject.mjs`
+## 3. Export a project (app) and import it here — `scripts/da/importProject.mjs`
 
 ```
 node scripts/da/importProject.mjs export.json               # same project number (refused if it exists)
@@ -75,8 +75,10 @@ node scripts/da/importProject.mjs export.json --as 26032b   # another number
 id **everywhere** (links in `inputs.refs`, SWD `planLink.sourceId`, the project-order row), so nothing points back at
 the source; the rows are owned by the local user. Then run `recalcProject`.
 
-Until the app has an "Export project" button, the export is read in the app's own production tab (read-only) and
-brought over by the clipboard (2026-12-15, 26032: 1.43 MB, SHA-1 checked).
+The file comes from the **Export Project (JSON)** button at the bottom of a project page (read-only; it downloads
+`<number> <name> <date>.json`, format `design-item-hub-project` v1: the project row and every item row as stored,
+archived ones and the hidden order row included). Before the button existed, 26032 was read in the production tab and
+brought over by the clipboard (2026-12-15, 1.43 MB, SHA-1 checked).
 
 ## Settings
 
@@ -92,7 +94,6 @@ settle and a second run changes nothing, project-order rows skipped, the import 
 
 ## Not built yet (plan, see the DA backlog)
 
-- An **Export project** button in the app (replaces the clipboard step).
 - The engine names **where an open run's force comes from** (diaphragm / TD reaction / wall above), with the usual
   fixes — method rule: the closure stays an independent check.
 - A **first-draft layout** from the outline and the walls (modelling guide rules 1–7), then check → fix → check.

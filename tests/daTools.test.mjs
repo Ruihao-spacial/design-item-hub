@@ -8,6 +8,7 @@ const { currentOutputs } = await import('../src/results.js');
 const { parseLayout, dumpLayout, applyLayout, idMaker, LayoutError } = await import('../scripts/da/lib/layout.mjs');
 const { recalc, settleLinks, canon, summarizeDa, findDa, swdOf } = await import('../scripts/da/lib/project.mjs');
 const { remapExport } = await import('../scripts/da/lib/importRows.mjs');
+const { buildProjectExport, exportFileName, EXPORT_FORMAT } = await import('../src/projectExport.js');
 
 const clone = v => JSON.parse(JSON.stringify(v));
 const load = f => JSON.parse(fs.readFileSync(new URL('./fixtures/da-user/' + f, import.meta.url), 'utf8'));
@@ -127,6 +128,20 @@ test('import: every source id is replaced everywhere (refs, SWD planLink, order 
   const a = asItems(rows.filter(r => r.type !== 'project_order')), b = asItems(out.filter(r => r.type !== 'project_order'));
   recalc(a); recalc(b);
   for (let i = 0; i < a.length; i++) if (a[i].type === 'diaphragm_analysis') assert.equal(result(b[i].outputs), result(a[i].outputs));
+});
+
+test('Export Project file: format, rows in creation order, a safe file name; the importer takes it as is', () => {
+  const now = new Date('2026-12-16T10:00:00Z');
+  const project = { project_number: '26032', display_number: '26032', name: 'A/B: "test"', created_by: 'u' };
+  const rows = [{ id: 'b', created_at: '2026-12-02', type: 'x', inputs: { refs: { s: 'a' } } }, { id: 'a', created_at: '2026-12-01', type: 'y', inputs: {} }];
+  const f = buildProjectExport(project, rows, now);
+  assert.equal(f.format, EXPORT_FORMAT); assert.equal(f.version, 1); assert.equal(f.exportedAt, '2026-12-16T10:00:00.000Z');
+  assert.deepEqual(f.items.map(r => r.id), ['a', 'b']);
+  assert.equal(exportFileName(project, now), '26032 AB test 2026-12-16.json');
+  let n = 0;
+  const { rows: out } = remapExport(JSON.parse(JSON.stringify(f)), { userId: 'me', makeId: () => 'n' + (++n) });
+  assert.equal(out.find(r => r.type === 'x').inputs.refs.s, out.find(r => r.type === 'y').id);
+  assert.throws(() => buildProjectExport(null, []), /No project row/);
 });
 
 console.log(`${passed} passed`);
