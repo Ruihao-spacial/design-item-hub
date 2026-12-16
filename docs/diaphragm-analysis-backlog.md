@@ -3,6 +3,19 @@
 Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer Diaphragm 2026-10-29). Plan: `~/.claude/plans/read-the-md-files-composed-kite.md` (approved 2026-10-29).
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
+## DA tools — state 2026-12-16 (PR #13 merged, 4ad74fe)
+- Built and merged: `scripts/da/` daTry / recalcProject / importProject / daDraft, Export Project (JSON) button, engine
+  check `closure-why` (open run → residual by source + likely causes; no value changes). Guide `docs/da-tools.md`.
+- daDraft is a **first attempt** (user 2026-12-16: "no need to be perfect, the user can fix"): matches the engineers'
+  line forces on 26032 (both levels), 26994–26997, book Ex 3.3 / 3.5 / 4.1 / 4.2 / 4.3 / 5.1 / 8.1. Still open, not to be
+  chased unless asked: 26998 / 26993 (strut TD from the neighbouring diaphragm edge with manual multi-load lines; kind-2
+  TD on a substituted support), 26999 Roof (offer joining a wall-less band to each neighbour group — layout that closes
+  found), Ex 8.4 (needs a rule for a wall-less collector line shared by the bands above / below — user decision).
+- Not done (user: no need): `tests/daTools.test.mjs` in `npm test`; removing worktree `design-item-hub-tools`.
+- Project 26032 "653 Melville": production has the Roof as the user drew it (x line 3 open by −42 lb) and the 2nd Floor
+  without the opening; the local copy has the fix (split the E / C.3 bay at line 3) and the opening OP1 (2.33–14.25 ×
+  26.95–35.23, D2 ↕ on 3 / 3.9). Applying them to production awaits the user.
+
 ## Next session — start here (set 2026-12-14, end of session)
 **Next session (set 2026-12-15, user):**
 1. **Export review (round item 4)** — the user reviews how Export PDF / Print Project follow new features, with Claude:

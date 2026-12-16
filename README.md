@@ -248,6 +248,14 @@ The ordered files in `supabase/migrations/` are the authoritative schema. Summar
 
 **Shear Wall Design stores the definition as the source of truth.** `items.inputs` (levels, lines, walls, beams, posts, loads) is authoritative; `items.outputs` is only a snapshot. The module sets `regenerateResults: true`, so `itemForm.js` recalculates results from the migrated definition on open and after save — old projects always show the current rules and visuals. When changing the definition shape: add a step to `DEFINITION_MIGRATIONS` in `shearWallDesign.js`, bump `schemaVersion`, and add a fixture of the previous version to `tests/fixtures/legacy/`. Bump `CALC_VERSION` in `shearWallCalc.js` on calc changes.
 
+## DA tools (2026-12-16, PR #13)
+Command-line tools for Diaphragm Analysis layouts on the **local** database (`scripts/da/`, guide `docs/da-tools.md`):
+`daTry` (layout as text by grid name: dump / try / save), `recalcProject` (recalculate a project + SWD "Update from
+linked items" until settled), `importProject` (load a file from the project page's **Export Project (JSON)** button
+under new ids), `daDraft` (first-draft layout from the outline and walls — a first attempt the engineer finishes).
+The DA engine adds a `closure-why` check: for each open member run, the residual split by source and likely causes
+(information only). Tests: `node tests/daTools.test.mjs` (12; not in `npm test`).
+
 ## Names in order (2026-12-15)
 Every grid dropdown in Diaphragm Analysis and Shear Wall Design lists grids in natural name order (1, 1.5, 1.7, 2, 10 …
 A, A.8, B; `src/naturalSort.js`). SWD Setup → Lateral Loading has one tab per direction with its lines in that order; a
