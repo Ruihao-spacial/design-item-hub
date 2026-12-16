@@ -185,7 +185,4 @@ export function applyLayout(inputs, parsed, makeId) {
 }
 
 // An id maker in the app's style (prefix-<time base36>-<n>)
-export function idMaker(seed = Date.now()) {
-  const stamp = seed.toString(36); let n = 0;
-  return p => `${p}-${stamp}-${(n++).toString(36)}`;
-}
+export { idMaker } from '../../../src/modules/daDraft.js';

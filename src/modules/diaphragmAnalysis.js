@@ -24,6 +24,7 @@ import { explainChecks } from './tdExplain.js';
 import { cantileverLimits, CANTILEVER_LIMITS_VERIFY } from './tdLimits.js';
 import { sharedGrids, gridShareDiff, applyGridShare, localOnlyGrids } from './tdGridShare.js';
 import { reverseRefId } from '../linkResolve.js';
+import { renderDraftPanel, newDraftState } from './daDraftPanel.js';
 
 // A one-sided TD load line whose grid also carries a chord force into the TD from the OTHER edge (user 2026-12-10,
 // DA backlog item 6; 26998 2nd Floor TD4 / line 4): the one-sided load P counts only the force arriving at its own edge,
@@ -670,6 +671,7 @@ export const diaphragmAnalysis = {
     let senseMode = 'entered'; // Analysis tab: 'entered' | 'reversed' | 'envelope' (user 2026-11-10, both senses analysed)
     let comboBasis = null; // Analysis tab load combination 'LRFD' | 'ASD' (null = Setup → General design basis)
     const viewZoom = { zoom: 1, panX: 0, panY: 0 }; // Analysis tab zoom / pan, shared by every view and case
+    const draftState = newDraftState(); // Plan tab → Auto draft layout (daDraftPanel.js)
     let results = calcAll(inputs, refs);
 
     function refresh(inputsChanged) {
@@ -1007,6 +1009,7 @@ export const diaphragmAnalysis = {
           if (it && it.inputs) applyGridShare(inputs, { grids: sharedGrids(it.inputs) });
           refresh(true);
         } };
+      box.appendChild(renderDraftPanel({ inputs, state: draftState, selfId, projectItems, refresh }));
       box.appendChild(renderPlanEditor({ inputs, plan, errors: results.errors, warnings: results.warnings, state: ed, refresh, wallsLinked: !!refs.wallSource,
         loadCases: results.analysis && results.analysis.cases, q: results.q, notClosed: notClosedOf(results) }));
       box.appendChild(el('p', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', marginTop: '0.4rem' } },

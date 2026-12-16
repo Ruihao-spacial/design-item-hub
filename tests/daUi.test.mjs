@@ -66,7 +66,8 @@ test('Plan tab: no message lines above the editor; grouped, numbered messages un
   const box = open();
   click(box, 'Plan');
   const ed = box.querySelector('.td-editor');
-  assert.ok(ed && !ed.previousSibling, 'the editor is the first thing on the Plan tab');
+  // only the Auto draft layout panel (user 2026-12-16) sits above the editor: no message lines there
+  assert.ok(ed && (!ed.previousSibling || (ed.previousSibling.dataset.autodraft && !ed.previousSibling.previousSibling)), 'the editor is the first thing on the Plan tab after the Auto draft panel');
   const msgs = box.querySelector('.td-messages');
   const drawing = [...box.querySelectorAll('svg')].find(s => s.querySelector('g.td-plan'));
   assert.ok(msgs && drawing && msgs.parentNode === drawing.parentNode, 'same column as the drawing');

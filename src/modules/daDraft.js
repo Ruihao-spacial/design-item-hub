@@ -18,12 +18,20 @@
 //
 // What it does not do (reported, left to the engineer): offset-line strut TDs (rule 4 kind 1), openings inside a
 // diaphragm's depth (bands / Vierendeel), wind loads with edge strips. The result is a draft to review, not a design.
-import { getModule } from '../../../src/modules/registry.js';
-import { currentOutputs, refsFromItems } from '../../../src/results.js';
-import { planWithLinks } from '../../../src/modules/diaphragmAnalysis.js';
-import { lineGroups } from '../../../src/modules/tdBasicShear.js';
-import { isSheathed, gridReaches } from '../../../src/modules/tdGeometry.js';
-import { idMaker } from './layout.mjs';
+//
+// Used by the DA page (Plan tab → Auto draft layout, in a worker: daDraftWorker.js) and by scripts/da/daDraft.mjs.
+// Imports the registry, so diaphragmAnalysis.js loads it only on demand (never a static import there).
+import { getModule } from './registry.js';
+import { currentOutputs, refsFromItems } from '../results.js';
+import { planWithLinks } from './diaphragmAnalysis.js';
+import { lineGroups } from './tdBasicShear.js';
+import { isSheathed, gridReaches } from './tdGeometry.js';
+
+// unique ids for drafted rows (scripts/da/lib/layout.mjs re-exports it)
+export function idMaker(seed = Date.now()) {
+  const stamp = seed.toString(36); let n = 0;
+  return p => `${p}-${stamp}-${(n++).toString(36)}`;
+}
 
 const EPS = 1e-6, ASPECT = 4;
 const uniq = a => [...new Set(a.filter(Number.isFinite).map(v => Math.round(v * 1e6) / 1e6))].sort((p, q) => p - q);
@@ -546,8 +554,58 @@ const scoreOf = (o, dir) => {
 // errors, closure, then: real wall lines over wall-less supports, less overhang, fewer TDs, fewer diaphragms
 const better = (a, b) => a.s.errors - b.s.errors || a.s.open - b.s.open || a.s.res - b.s.res || a.nPartner - b.nPartner || Math.round(a.overhang - b.overhang) || a.nTd - b.nTd || a.nDg - b.nDg;
 
-// Draft both directions of a DA item. items = the project (app item shape). Returns { best, candidates, notes }.
-export function draftLayout(daItem, items, { keepOther = false } = {}) {
+const OTHER = { y: 'x', x: 'y' };
+const tdNum = t => { const m = /^TD(\d+)$/.exec(String(t.mark || '')); return m ? +m[1] : 0; };
+// the load direction a walls-above line belongs to (null: not a walls-above line of this plan)
+function aboveLineDir(plan, lineId) {
+  const w = (plan.wallsAbove || []).find(q => q.swdLineId === lineId);
+  const g = w && plan.gridById.get(w.gridId);
+  return g ? (g.axis === 'x' ? 'y' : 'x') : null;
+}
+// collectors of the walls above: drafted directions get them from collectorsFor; a kept direction keeps its own
+function mergeCollectors(plan, inputs, existing, dirs) {
+  const fresh = collectorsFor(plan, inputs);
+  if (dirs.length === 2) return fresh;
+  const out = {};
+  for (const [id, c] of Object.entries(existing || {})) { const d = aboveLineDir(plan, id); if (!d || !dirs.includes(d)) out[id] = c; }
+  for (const [id, c] of Object.entries(fresh)) if (dirs.includes(aboveLineDir(plan, id))) out[id] = c;
+  return out;
+}
+// one line for an option card: why the trial does not close
+const openWhy = c => !c.s.closes && c.o ? [...(c.o.errors || []).map(e => e.code), ...(c.o.checks || []).filter(q => q.code === 'closure-why').map(q => 'open ' + q.line)].slice(0, 4) : [];
+const optionOf = (c, k) => ({ rank: k + 1, diaphragms: c.di.diaphragms, tds: c.di.tds, closes: !!c.s.closes, errors: c.s.errors, open: c.s.open === 99 ? null : c.s.open,
+  nDg: c.nDg, nTd: c.nTd, nPartner: c.nPartner, overhang: Math.round(c.overhang), repairs: c.repairs, why: openWhy(c),
+  review: c.di.tds.filter(t => (t.overhangs || []).length).length });
+
+// Put a layout together: the DA item's inputs with the diaphragms and TDs of each direction in `picks` ({ y: {
+// diaphragms, tds }, x: … }) replaced; the other direction stays as it is. TD marks of the drafted directions are
+// numbered after the kept ones. Returns { inputs, review } (review = marks of the TDs waiting for the cantilever review).
+export function composeDraft(daItem, items, picks, plan = null) {
+  const dirs = ['y', 'x'].filter(d => picks[d]);
+  if (!plan) {
+    const mod = getModule('diaphragm_analysis');
+    plan = planWithLinks(mod.migrate ? mod.migrate({ ...daItem }).inputs : daItem.inputs, refsFromItems(mod, daItem.inputs, items, new Set([daItem.id]), daItem.id)).plan;
+  }
+  const src = daItem.inputs || {};
+  const keptDg = (src.diaphragms || []).filter(d => !dirs.includes(d.dir)), keptTd = (src.tds || []).filter(t => !dirs.includes(t.dir));
+  let n = keptTd.reduce((m, t) => Math.max(m, tdNum(t)), 0);
+  const clone = v => JSON.parse(JSON.stringify(v));
+  const newTd = dirs.flatMap(d => clone(picks[d].tds || [])).map(t => ({ ...t, mark: 'TD' + (++n) }));
+  const inputs = { ...clone(src), diaphragms: [...clone(keptDg), ...dirs.flatMap(d => clone(picks[d].diaphragms || []))], tds: [...clone(keptTd), ...newTd] };
+  // drafted directions in the order y, x (as the CLI always gave them)
+  inputs.diaphragms.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'y' ? -1 : 1));
+  inputs.tds.sort((a, b) => (a.dir === b.dir ? 0 : a.dir === 'y' ? -1 : 1));
+  inputs.aboveCollectors = mergeCollectors(plan, inputs, src.aboveCollectors, dirs);
+  return { inputs, review: newTd.filter(t => (t.overhangs || []).length).map(t => t.mark) };
+}
+
+// Draft a DA item. items = the project (app item shape).
+//   dirs      the load directions to draft (default both); a direction left out keeps its diaphragms and TDs
+//   budgetMs  time limit per direction (default none): the layouts tried so far are ranked, a note says so
+//   onProgress(dir, tried)  after every layout run
+// Returns { best, candidates, options, notes }: options[dir] = the top 3 layouts of that direction (cards for the
+// page; pick one each and composeDraft them), best = the top one of each direction put together and run.
+export function draftLayout(daItem, items, { dirs = ['y', 'x'], budgetMs = Infinity, onProgress = null } = {}) {
   const mod = getModule('diaphragm_analysis');
   const refs = refsFromItems(mod, daItem.inputs, items, new Set([daItem.id]), daItem.id);
   const { plan } = planWithLinks(mod.migrate ? mod.migrate({ ...daItem }).inputs : daItem.inputs, refs);
@@ -555,13 +613,18 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
   const run = inputs => { const it = { ...daItem, inputs }; return currentOutputs(mod, it, items.map(x => x.id === daItem.id ? it : x)); };
   const notes = [];
   const result = {};
-  // each direction is drafted on its own (the other direction empty), then the two are put together
-  let base = { ...JSON.parse(JSON.stringify(daItem.inputs)), diaphragms: [], tds: [], aboveCollectors: {} };
+  const src = daItem.inputs || {};
+  // a direction not drafted keeps its own diaphragms and TDs (they stay in every trial)
   const chosen = {};
-  for (const dir of ['y', 'x']) {
-    if (keepOther && !(base.diaphragms || []).length) { /* nothing to keep */ }
+  for (const d of ['y', 'x']) if (!dirs.includes(d)) chosen[d] = { diaphragms: (src.diaphragms || []).filter(q => q.dir === d), tds: (src.tds || []).filter(q => q.dir === d), kept: true };
+  const keptMax = Object.values(chosen).flatMap(c => c.tds).reduce((m, t) => Math.max(m, tdNum(t)), 0);
+  // each direction is drafted on its own (a drafted direction not yet done is empty), then the two are put together
+  const base = { ...JSON.parse(JSON.stringify(src)), diaphragms: [], tds: [], aboveCollectors: {} };
+  for (const dir of ['y', 'x'].filter(d => dirs.includes(d))) {
     const lines = wallLines(plan, dir);
     if (lines.length < 1) { notes.push(`load along ${dir}: no wall lines at this level`); continue; }
+    const t0 = Date.now();
+    let stopped = false;
     const cells0 = cellsOf(plan, dir);
     const bands = bandsOf(cells0, lines);
     const cands = [];
@@ -583,6 +646,7 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
     // layout that closes today as it is)
     for (const dgs0 of baseV.concat(null, extraV)) {
       if (dgs0 === null) { if (cands.some(c => c.s.closes)) break; continue; }
+      if (Date.now() - t0 > budgetMs) { stopped = true; break; }
         let dgs = dgs0, rounds = 0, last = null;
         const cellsK = dgs0.cells || cells0;
         const why = [];
@@ -591,19 +655,20 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
           if (tried.has(key)) break;
           tried.add(key);
           const dnotes = [];
-          const marks = { d: 0, t: dir === 'x' && chosen.y ? chosen.y.tds.length : 0 }; // TD marks unique over both directions
+          const prev = chosen[OTHER[dir]] || { diaphragms: [], tds: [] };
+          const marks = { d: 0, t: keptMax + (chosen[OTHER[dir]] && !chosen[OTHER[dir]].kept ? prev.tds.length : 0) }; // TD marks unique over both directions
           const di = directionInputs(plan, dir, cellsK, dgs, mk, dnotes, marks);
-          // the direction drafted first is kept in the trial: walls above of its lines then have their diaphragms, so the
-          // engine runs this direction instead of stopping on that plan error
-          const prev = dir === 'x' && chosen.y ? chosen.y : { diaphragms: [], tds: [] };
+          // the other direction (kept, or drafted first) is in the trial: walls above of its lines then have their
+          // diaphragms, so the engine runs this direction instead of stopping on that plan error
           const inputs = { ...base, diaphragms: [...prev.diaphragms, ...di.diaphragms], tds: [...prev.tds, ...di.tds] };
-          inputs.aboveCollectors = collectorsFor(plan, inputs);
+          inputs.aboveCollectors = mergeCollectors(plan, inputs, src.aboveCollectors, dirs);
           // a TD with an overhang waits for the engineer's cantilever review (an engineer's sign-off, never set by the
           // draft): the TRIAL run assumes it reviewed so the candidates can be compared; the layout keeps it unticked
           const trial = { ...inputs, tds: inputs.tds.map(t => (t.overhangs || []).length ? { ...t, engineer: { ...t.engineer, cantileverOk: true } } : t) };
           const o = run(trial);
           last = { inputs, di, o, s: scoreOf(o, dir), nTd: di.tds.length, nDg: di.diaphragms.length, nPartner: dgs.filter(d => d.partner).length, overhang: dgs.reduce((t, d) => t + (d.overhang || 0), 0), notes: dnotes, repairs: [...why] };
           cands.push(last);
+          if (onProgress) onProgress(dir, cands.length);
           if (last.s.closes || rounds >= 3) break;
           // repair: a line interior to a diaphragm → split there
           const hint = (o && o.checks || []).filter(c => c.code === 'closure-why').flatMap(c => c.hints || []).map(h => /make (\S+) an edge \(split that diaphragm at \1\)/.exec(h)).find(Boolean);
@@ -615,16 +680,20 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
           dgs = split; rounds++;
         }
     }
+    if (stopped) notes.push(`load along ${dir}: stopped at the time limit after ${cands.length} layouts — the best of those is shown`);
     cands.sort(better);
     result[dir] = cands;
     if (cands.length) chosen[dir] = { diaphragms: cands[0].di.diaphragms, tds: cands[0].di.tds };
   }
-  const final = { ...base, diaphragms: [...(chosen.y ? chosen.y.diaphragms : []), ...(chosen.x ? chosen.x.diaphragms : [])], tds: [...(chosen.y ? chosen.y.tds : []), ...(chosen.x ? chosen.x.tds : [])] };
-  final.aboveCollectors = collectorsFor(plan, final);
-  base = final;
-  const review = base.tds.filter(t => (t.overhangs || []).length).map(t => t.mark);
+  const options = {};
+  for (const d of dirs) options[d] = (result[d] || []).slice(0, 3).map(optionOf);
+  const picks = {};
+  for (const d of dirs) if (options[d].length) picks[d] = options[d][0];
+  // a direction with no layout (no wall lines) is emptied, as before
+  for (const d of dirs) if (!picks[d]) picks[d] = { diaphragms: [], tds: [] };
+  const { inputs, review } = composeDraft(daItem, items, picks, plan);
   if (review.length) notes.push(`cantilever review needed (TDs tab → "Reviewed — limits met") for ${review.join(', ')}: the draft was ranked as if reviewed; until you review them those cases stay paused`);
-  const o = run(base);
-  const oReviewed = review.length ? run({ ...base, tds: base.tds.map(t => (t.overhangs || []).length ? { ...t, engineer: { ...t.engineer, cantileverOk: true } } : t) }) : o;
-  return { best: { inputs: base, o, oReviewed, review }, candidates: result, notes };
+  const o = run(inputs);
+  const oReviewed = review.length ? run({ ...inputs, tds: inputs.tds.map(t => review.includes(t.mark) ? { ...t, engineer: { ...t.engineer, cantileverOk: true } } : t) }) : o;
+  return { best: { inputs, o, oReviewed, review }, candidates: result, options, notes };
 }
