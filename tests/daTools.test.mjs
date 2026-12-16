@@ -144,4 +144,23 @@ test('Export Project file: format, rows in creation order, a safe file name; the
   assert.throws(() => buildProjectExport(null, []), /No project row/);
 });
 
+test('why a run is open (engine check closure-why): parts add up to the residual, the cause is named (26998 Roof without TD9)', () => {
+  const its = items(), it = findDa(its, 'Roof'), swd = swdOf(its, it);
+  const I = applyLayout(it.inputs, parseLayout(dumpLayout(it.inputs, swd.inputs).split('\n').filter(l => !l.startsWith('td TD9 y ')).join('\n'), it.inputs, swd.inputs), idMaker(4));
+  const o = run(its, { ...it, inputs: I });
+  const why = o.checks.filter(c => c.code === 'closure-why');
+  const openRuns = (o.checks.find(c => c.code === 'closure' && !c.ok).msg.match(/\d+ of \d+/)[0].split(' of ').map(Number));
+  assert.equal(why.length, openRuns[1] - openRuns[0], 'one row per open run');
+  for (const w of why) {
+    assert.ok(w.ok && w.warn, 'information, not a failure');
+    const sum = w.sources.reduce((t, p) => t + p.lb, 0);
+    assert.ok(Math.abs(sum - w.residual) <= Math.max(1, 0.02 * Math.abs(w.residual)) + w.sources.length, `parts ${sum} vs residual ${w.residual}`);
+  }
+  const l88 = why.find(w => w.line === '8.8');
+  assert.ok(l88 && /diaphragm D3/.test(l88.msg) && /chord-step TD/.test(l88.msg), l88 && l88.msg);
+  // a model that closes has no such row, and the closure check itself is unchanged
+  const ok = run(its, it);
+  assert.ok(!ok.checks.some(c => c.code === 'closure-why'));
+});
+
 console.log(`${passed} passed`);

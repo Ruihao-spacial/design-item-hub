@@ -80,6 +80,28 @@ The file comes from the **Export Project (JSON)** button at the bottom of a proj
 archived ones and the hidden order row included). Before the button existed, 26032 was read in the production tab and
 brought over by the clipboard (2026-12-15, 1.43 MB, SHA-1 checked).
 
+## 4. Why a run does not close — engine check `closure-why` (app and tools)
+
+When a member run stays open, the Checks list (and `daTry`) now gives one extra line per open run: the residual split
+by source — each diaphragm's basic field, each TD's field, each wall on the line, each wall of the story above — with
+where along the line it enters, and up to three likely causes. Example (26032 Roof as first drawn):
+
+```
+why 3 (6.87–54.4) is open by -42 lb — −125 from TD TD5 (26.95–35.23), +83 from diaphragm D1 (31–35.23), …
+→ TD TD5 is supported on line 3, but its reaction (-125 lb) stays in the line: 3 is an interior line of a diaphragm
+  around 27.33–30.34, not an edge that carries the force away — make 3 an edge (split that diaphragm at 3) …
+```
+
+How: a member's force is ∫ q along the run, q = v_net(one side) − v_net(other side) − wall reactions, v_net = basic
+field + Σ TD fields. Every term is linear, so `src/modules/tdExplain.js` integrates the same pieces at the same points
+once per source; the parts add up to the residual (checked — a mismatch says "no breakdown"). It reports only; no value
+changes (method rule: the closure check stays independent). Patterns named: a TD supported on a line that is interior
+to a diaphragm there; a TD whose load on a line differs from the force arriving; a collector line cut into separate
+runs by an opening; two lines open by equal and opposite amounts; otherwise the diaphragm whose edge force does not
+return to zero (a step / overhang narrower than the diaphragm), or a wall above whose force is not carried.
+Checked 2026-12-16: book doc unchanged (649 values), all 26 local DA items identical apart from the new rows, full
+`npm test` green.
+
 ## Settings
 
 - `DA_DB_CONTAINER` — the local database container (default `supabase_db_engineer-service-calculator`).
@@ -94,7 +116,5 @@ settle and a second run changes nothing, project-order rows skipped, the import 
 
 ## Not built yet (plan, see the DA backlog)
 
-- The engine names **where an open run's force comes from** (diaphragm / TD reaction / wall above), with the usual
-  fixes — method rule: the closure stays an independent check.
 - A **first-draft layout** from the outline and the walls (modelling guide rules 1–7), then check → fix → check.
 - A project skill with the modelling rules, the repair patterns and these commands.

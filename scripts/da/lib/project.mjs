@@ -78,6 +78,11 @@ export function summarizeDa(o, it = null) {
     L.push(`  ${tag}: ${cl ? (cl.ok ? 'CLOSES' : 'OPEN') : 'not run'} — ${cl ? cl.msg.replace(/^[↕↔] \w+: /, '') : ''}`);
     if (eq && !eq.ok) L.push(`    equilibrium: ${eq.msg}`);
     for (const c of ck.filter(c => !c.ok && !['closure', 'equilibrium', 'failed'].includes(c.code))) L.push(`    ${c.code}: ${c.msg.slice(0, 220)}`);
+    // why each open run is open (engine check 'closure-why', DA tools item 3)
+    for (const c of ck.filter(c => c.code === 'closure-why')) {
+      L.push(`    why ${c.line} is open (${Math.round(c.residual)} lb): ` + (c.sources || []).map(p => `${p.lb >= 0 ? '+' : '−'}${Math.abs(Math.round(p.lb))} ${p.source}${p.from !== null ? ` (${+p.from.toFixed(2)}–${+p.to.toFixed(2)})` : ''}`).join(', '));
+      for (const h of c.hints || []) L.push(`      → ${h}`);
+    }
     const tds = (o.tdRuns || []).filter(r => r.caseId === cs.id);
     if (tds.length) L.push('    TD loads: ' + tds.map(r => `${r.mark} ${Math.round(r.skill.td_P1)}${r.skill.td_has_load2 ? ' / ' + Math.round(r.skill.td_P2) : ''} lb`).join(', '));
     const lf = (o.lineForces || []).filter(l => cs.lines && cs.lines.some(x => x.name === l.line));

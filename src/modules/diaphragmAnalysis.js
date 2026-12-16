@@ -20,6 +20,7 @@ import { adjacentLoadsOf } from './tdAdjacentLoads.js';
 import { byName } from '../naturalSort.js';
 import { tdFields, members, netChecks, CLOSURE_REL, CLOSURE_LB } from './tdNet.js';
 import { closeCase } from './tdClosure.js';
+import { explainChecks } from './tdExplain.js';
 import { cantileverLimits, CANTILEVER_LIMITS_VERIFY } from './tdLimits.js';
 import { sharedGrids, gridShareDiff, applyGridShare, localOnlyGrids } from './tdGridShare.js';
 import { reverseRefId } from '../linkResolve.js';
@@ -163,7 +164,7 @@ export function calcAll(inputs, refs = {}, opts = {}) {
   for (const r of tdRuns) warnings.push(...(r.issues || []).map(i => ({ ...i, warn: true })));
   warnings.push(...wallsInSpan(plan, an.cases));
   warnings.push(...passThroughWarnings(plan, an.cases, tdRuns, frames));
-  let checks = equilibriumGate(an, an.cases.flatMap(cs => (cs.paused.length ? pausedChecks(plan, cs, tdRuns, frames) : [...netChecks(plan, cs, tdRuns, frames), ...offsetChecks(cs)])), link, warnings);
+  let checks = equilibriumGate(an, an.cases.flatMap(cs => (cs.paused.length ? pausedChecks(plan, cs, tdRuns, frames) : [...netChecks(plan, cs, tdRuns, frames), ...explainChecks(plan, cs), ...offsetChecks(cs)])), link, warnings);
   for (const cs of an.cases) if (cs.failed && (cs.aboveMissed || []).length && !checks.some(c => c.caseId === cs.id && c.code === 'failed'))
     checks = [...checks, { caseId: cs.id, code: 'failed', ok: false, msg: `${cs.dir === 'y' ? '↕' : '↔'} ${cs.kind}: FAILED — ${cs.failed} (see the plan errors: collector end inside a diaphragm, or no diaphragm across the grid). The line forces are not sent to Shear Wall Design.` }];
   const res = {
