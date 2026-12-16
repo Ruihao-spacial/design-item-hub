@@ -33,7 +33,7 @@ const fmt = v => String(+(+v).toFixed(4));
 const frameOf = dir => dir === 'y' ? { supAxis: 'x', crossAxis: 'y', xy: (s, c) => [s, c] } : { supAxis: 'y', crossAxis: 'x', xy: (s, c) => [c, s] };
 
 // The plan as cells: S (s breaks), C (c breaks), on[i][j] = cell (S[i]..S[i+1], C[j]..C[j+1]) sheathed
-function cellsOf(plan, dir, extraS = []) {
+function cellsOf(plan, dir, extraS = [], extraC = []) {
   const F = frameOf(dir);
   const sOf = (x, y) => dir === 'y' ? x : y, cOf = (x, y) => dir === 'y' ? y : x;
   const P = plan.outline.map(p => Array.isArray(p) ? { x: p[0], y: p[1] } : p);
@@ -41,7 +41,7 @@ function cellsOf(plan, dir, extraS = []) {
     ...plan.grids.filter(g => g.axis === F.supAxis).map(g => g.at), ...extraS]);
   const wallGrids = [...new Set(plan.walls.map(w => w.gridId))].map(id => plan.gridById.get(id)).filter(g => g && g.axis === F.supAxis);
   const C = uniq([...P.map(p => cOf(p.x, p.y)), ...plan.openings.flatMap(o => dir === 'y' ? [o.y1, o.y2] : [o.x1, o.x2]),
-    ...wallGrids.flatMap(g => [g.lo, g.hi])]); // a band lies wholly inside or outside a bounded grid's reach
+    ...wallGrids.flatMap(g => [g.lo, g.hi]), ...extraC]); // a band lies wholly inside or outside a bounded grid's reach
   const lo = Math.min(...P.map(p => sOf(p.x, p.y))), hi = Math.max(...P.map(p => sOf(p.x, p.y)));
   const Sx = S.filter(v => v >= lo - EPS && v <= hi + EPS);
   const on = Sx.slice(0, -1).map((s0, i) => C.slice(0, -1).map((c0, j) => { const [x, y] = F.xy((s0 + Sx[i + 1]) / 2, (c0 + C[j + 1]) / 2); return isSheathed(plan, x, y); }));
@@ -357,7 +357,7 @@ function notchSplit(plan, dir, cells, dgs, notes) {
 // diaphragm D supported on one grid of the group in which another grid of the group runs inside (not a support) gets a
 // TD that starts at D's edge next to that grid's walls: supports = D's supports, load line = the strut grid (auto),
 // length so the aspect is at most 4:1. Returns [{ region, supports, load }] + notes.
-function strutTds(plan, dir, rs, supports, notes, mark) {
+function strutTds(plan, dir, rs, supports, notes, mark, others = []) {
   const F = frameOf(dir);
   const out = [];
   const supAt = supports.map(id => plan.gridById.get(id).at).sort((a, b) => a - b);
@@ -372,6 +372,10 @@ function strutTds(plan, dir, rs, supports, notes, mark) {
       const ws = g.walls.filter(w => w.gridId === gid).flatMap(w => [Math.min(w.from, w.to), Math.max(w.from, w.to)]);
       const wlo = Math.min(...ws), whi = Math.max(...ws);
       const up = whi <= cMin + 1e-3, down = wlo >= cMax - 1e-3;
+      // the strut enters D at its edge next to the walls: not when another diaphragm in which the strut grid runs inside
+      // lies between D and the walls (that one takes the strut, rule 4 kind 1: "starts where the strut leaves its wall part")
+      const between = others.some(o => o.some(r => q.at > r.s0 + EPS && q.at < r.s1 - EPS && (up ? r.c0 >= whi - 1e-3 && r.c1 <= cMin + 1e-3 : r.c0 >= cMax - 1e-3 && r.c1 <= wlo + 1e-3)));
+      if ((up || down) && between) continue;
       if (!up && !down) { notes.push(`${mark}: offset line ${g.name} — the walls of grid ${q.name} stand inside the diaphragm (rule 3: put each wall on the support line of its own diaphragm part); no strut TD drawn`); continue; }
       const need = span / ASPECT * 1.001;
       const c0 = up ? cMin : cMax - need, c1 = up ? cMin + need : cMax;
@@ -410,12 +414,13 @@ function withOverhangs(plan, dir, region, supports) {
 // One direction's layout from diaphragms (cells) → DA inputs pieces (diaphragms, tds) in the item's input format
 function directionInputs(plan, dir, cells, dgs, mk, notes, markBase) {
   const diaphragms = [], tds = [];
+  const allRs = dgs.map(d => rects(cells, d.cells));
   for (const d of dgs) {
     const rs = rects(cells, d.cells);
     const mark = 'D' + (++markBase.d);
     diaphragms.push({ id: mk('dg'), dir, mark, parts: rs.map(r => { const q = toXY(dir, r); return { id: mk('dp'), x1: fmt(q.x1), x2: fmt(q.x2), y1: fmt(q.y1), y2: fmt(q.y2) }; }),
       blocked: null, chordCut: '', supports: d.supports, bandSplit: '', sheathing: '' });
-    for (const t0 of strutTds(plan, dir, rs, d.supports, notes, mark)) {
+    for (const t0 of strutTds(plan, dir, rs, d.supports, notes, mark, allRs.filter((_, k) => dgs[k] !== d && dgs[k].supports.join() === d.supports.join()))) {
       const t = { ...t0, ...withOverhangs(plan, dir, t0.region, t0.supports) };
       tds.push({ id: mk('td'), x1: fmt(t.region.x1), x2: fmt(t.region.x2), y1: fmt(t.region.y1), y2: fmt(t.region.y2), dir, mark: 'TD' + (++markBase.t),
         loads: [], engineer: { closureTol: '', regionClear: null, cantileverOk: null }, supports: t.supports, loadsMode: 'auto', overhangs: t.overhangs });
@@ -477,6 +482,54 @@ function splitAt(plan, dir, cells, dgs, gridId) {
   return changed ? out : null;
 }
 
+// Walls of the story above that end at this floor on a line of this direction: [{ grid, lo, hi }] (c-extent of the walls)
+function aboveLines(plan, dir) {
+  const F = frameOf(dir), by = new Map();
+  for (const w of plan.wallsAbove || []) {
+    if (w.kind !== 'transfer' || !w.swdLineId) continue;
+    const g = plan.gridById.get(w.gridId);
+    if (!g || g.axis !== F.supAxis) continue;
+    const e = by.get(w.swdLineId) || { grid: g, lo: Infinity, hi: -Infinity };
+    e.lo = Math.min(e.lo, w.from, w.to); e.hi = Math.max(e.hi, w.from, w.to);
+    by.set(w.swdLineId, e);
+  }
+  return [...by.values()];
+}
+// Cut lines across the depth for those walls: the collector should end on diaphragm edges (chords) — the cross grid at
+// the walls' end, else the next 5 ft past it
+function aboveCuts(plan, dir) {
+  const F = frameOf(dir);
+  return aboveLines(plan, dir).flatMap(l => {
+    const g0 = plan.grids.find(g => g.axis === F.crossAxis && Math.abs(g.at - l.lo) < 1e-3), g1 = plan.grids.find(g => g.axis === F.crossAxis && Math.abs(g.at - l.hi) < 1e-3);
+    return [{ grid: l.grid, at: g0 ? g0.at : Math.floor(l.lo / 5 + 1e-9) * 5 }, { grid: l.grid, at: g1 ? g1.at : Math.ceil(l.hi / 5 - 1e-9) * 5 }];
+  });
+}
+// Variants of a diaphragm set for walls above on a line inside a diaphragm (not a support): the diaphragm split across
+// its depth at a collector end, so the collector of those walls ends on chords and stays out of the other part (a strut
+// TD there then gets no collector load running through it). Each cut alone, and both.
+function aboveSplits(plan, dir, cells, dgs, cuts) {
+  const out = [];
+  const splitOne = (set, cut) => {
+    let changed = false;
+    const res = [];
+    for (const d of set) {
+      const sIn = [...d.cells].some(c => { const i = +c.split(',')[0]; return cells.S[i] < cut.grid.at - EPS; }) && [...d.cells].some(c => { const i = +c.split(',')[0]; return cells.S[i + 1] > cut.grid.at + EPS; });
+      if (!sIn || d.supports.includes(cut.grid.id)) { res.push(d); continue; }
+      const lo = new Set(), hi = new Set();
+      for (const c of d.cells) { const j = +c.split(',')[1]; ((cells.C[j] + cells.C[j + 1]) / 2 < cut.at ? lo : hi).add(c); }
+      if (lo.size && hi.size) { res.push({ ...d, cells: lo, overhang: 0 }, { ...d, cells: hi, overhang: 0 }); changed = true; } else res.push(d);
+    }
+    return changed ? res : null;
+  };
+  const byGrid = new Map();
+  for (const c of cuts) { if (!byGrid.has(c.grid.id)) byGrid.set(c.grid.id, []); byGrid.get(c.grid.id).push(c); }
+  for (const cs of byGrid.values()) {
+    for (const c of cs) { const v = splitOne(dgs, c); if (v) out.push(v); }
+    if (cs.length === 2) { const a = splitOne(dgs, cs[0]); const b = a && splitOne(a, cs[1]); if (b) out.push(b); }
+  }
+  return out;
+}
+
 const scoreOf = (o, dir) => {
   if (!o) return { errors: 99, open: 99, res: 1e9 };
   const cases = (o.analysis && o.analysis.cases || []).filter(c => c.dir === dir).map(c => c.id);
@@ -518,33 +571,45 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
       for (const v of bayChoices(plan, cells0, groups, lines, dir)) { baseV.push(v); const vs = [v]; const ns = notchSplit(plan, dir, cells0, v, []); if (ns) { vs.push(ns); extraV.push(ns); }
         for (const x of vs) { const di0 = directionInputs(plan, dir, cells0, x, () => '', [], { d: 0, t: 0 }), di1 = directionInputs(plan, dir, cells0, x.map(d => ({ ...d, endNotch: true })), () => '', [], { d: 0, t: 0 }); if (di1.tds.length > di0.tds.length) extraV.push(x.map(d => ({ ...d, endNotch: true }))); } }
     }
+    // walls above on a line inside a diaphragm: split variants at the collector ends (fallback too). The cut lines are
+    // extra cell breaks only for these variants (own cell set, carried on the variant as .cells)
+    const cuts = aboveCuts(plan, dir);
+    if (cuts.length) {
+      const cellsCut = cellsOf(plan, dir, [], cuts.map(c => c.at));
+      for (const groups of groupChoices(plan, cellsCut, bandsOf(cellsCut, lines), lines, dir))
+        for (const v of bayChoices(plan, cellsCut, groups, lines, dir)) for (const sv of aboveSplits(plan, dir, cellsCut, v, cuts)) { sv.cells = cellsCut; extraV.push(sv); }
+    }
     // the notch-split and end-notch variants are a fallback: tried only when no plain candidate closes (keeps every
     // layout that closes today as it is)
     for (const dgs0 of baseV.concat(null, extraV)) {
       if (dgs0 === null) { if (cands.some(c => c.s.closes)) break; continue; }
         let dgs = dgs0, rounds = 0, last = null;
+        const cellsK = dgs0.cells || cells0;
         const why = [];
         while (true) {
-          const key = dgs.map(d => d.supports.join('/') + (d.endNotch ? '!' : '') + ':' + [...d.cells].sort().join(';')).sort().join('|');
+          const key = (dgs0.cells ? 'cut#' : '') + dgs.map(d => d.supports.join('/') + (d.endNotch ? '!' : '') + ':' + [...d.cells].sort().join(';')).sort().join('|');
           if (tried.has(key)) break;
           tried.add(key);
           const dnotes = [];
           const marks = { d: 0, t: dir === 'x' && chosen.y ? chosen.y.tds.length : 0 }; // TD marks unique over both directions
-          const di = directionInputs(plan, dir, cells0, dgs, mk, dnotes, marks);
-          const inputs = { ...base, diaphragms: di.diaphragms, tds: di.tds };
+          const di = directionInputs(plan, dir, cellsK, dgs, mk, dnotes, marks);
+          // the direction drafted first is kept in the trial: walls above of its lines then have their diaphragms, so the
+          // engine runs this direction instead of stopping on that plan error
+          const prev = dir === 'x' && chosen.y ? chosen.y : { diaphragms: [], tds: [] };
+          const inputs = { ...base, diaphragms: [...prev.diaphragms, ...di.diaphragms], tds: [...prev.tds, ...di.tds] };
           inputs.aboveCollectors = collectorsFor(plan, inputs);
           // a TD with an overhang waits for the engineer's cantilever review (an engineer's sign-off, never set by the
           // draft): the TRIAL run assumes it reviewed so the candidates can be compared; the layout keeps it unticked
           const trial = { ...inputs, tds: inputs.tds.map(t => (t.overhangs || []).length ? { ...t, engineer: { ...t.engineer, cantileverOk: true } } : t) };
           const o = run(trial);
-          last = { inputs, o, s: scoreOf(o, dir), nTd: di.tds.length, nDg: di.diaphragms.length, nPartner: dgs.filter(d => d.partner).length, overhang: dgs.reduce((t, d) => t + (d.overhang || 0), 0), notes: dnotes, repairs: [...why] };
+          last = { inputs, di, o, s: scoreOf(o, dir), nTd: di.tds.length, nDg: di.diaphragms.length, nPartner: dgs.filter(d => d.partner).length, overhang: dgs.reduce((t, d) => t + (d.overhang || 0), 0), notes: dnotes, repairs: [...why] };
           cands.push(last);
           if (last.s.closes || rounds >= 3) break;
           // repair: a line interior to a diaphragm → split there
           const hint = (o && o.checks || []).filter(c => c.code === 'closure-why').flatMap(c => c.hints || []).map(h => /make (\S+) an edge \(split that diaphragm at \1\)/.exec(h)).find(Boolean);
           if (!hint) break;
           const g = plan.grids.find(q => q.name === hint[1] && q.axis === frameOf(dir).supAxis);
-          const split = g && splitAt(plan, dir, cells0, dgs, g.id);
+          const split = g && splitAt(plan, dir, cellsK, dgs, g.id);
           if (!split) break;
           why.push(`split at line ${hint[1]} (closure-why: ${hint[1]} interior to a diaphragm)`);
           dgs = split; rounds++;
@@ -552,7 +617,7 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
     }
     cands.sort(better);
     result[dir] = cands;
-    if (cands.length) chosen[dir] = { diaphragms: cands[0].inputs.diaphragms, tds: cands[0].inputs.tds };
+    if (cands.length) chosen[dir] = { diaphragms: cands[0].di.diaphragms, tds: cands[0].di.tds };
   }
   const final = { ...base, diaphragms: [...(chosen.y ? chosen.y.diaphragms : []), ...(chosen.x ? chosen.x.diaphragms : [])], tds: [...(chosen.y ? chosen.y.tds : []), ...(chosen.x ? chosen.x.tds : [])] };
   final.aboveCollectors = collectorsFor(plan, final);

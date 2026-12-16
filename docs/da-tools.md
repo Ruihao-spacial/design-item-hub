@@ -120,7 +120,7 @@ line; sheathing past a group's outer line: overhang or a neighbour's bay) every 
 over wall-less supports, less overhang, fewer TDs. A TD with an overhang waits for **your** cantilever review — the
 draft never ticks it (it is ranked as if reviewed and says which TDs need it).
 
-Checked 2026-12-16 against the engineers' own layouts (local DB): same line forces on 26032 Roof and 2nd Floor, book Ex 4.2 / 5.1 (openings inside the depth, notch split),
+Checked 2026-12-16 against the engineers' own layouts (local DB): same line forces on 26032 Roof and 2nd Floor, book Ex 4.2 / 5.1 (openings inside the depth, notch split), 26996 2nd Floor (walls above on an interior line: split at the collector ends),
 26994–26997, book Ex 3.3 / 3.5 / 4.1 / 4.3 / 8.1; 26999 2nd closes with slightly different forces. Not yet: 26998 /
 26993 (many offset lines and bounded grids — supports that do not cross some diaphragms), 26999 Roof (one run open),
 a wall-less collector line shared by the bands above and below (Ex 8.4). A draft is a starting point to
