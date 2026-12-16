@@ -19,6 +19,14 @@ const round3 = v => Math.round(v * 1000) / 1000;
 export const ELF_CALC_VERSION = 'v2';
 // Ω₀ for the collector items: reduced by 0.5 (not below 2.0) for a light-frame (flexible) diaphragm
 export const omegaCollector = (om, lightFrame) => (lightFrame ? Math.min(om, Math.max(2.0, om - 0.5)) : om);
+// Flexible-diaphragm Ω₀ reduction linked to Seismic Base Shear (user 2026-12-15): with a Base Shear link the tick here
+// follows Base Shear's "Flexible diaphragm". Base Shear's Ω₀ output is then already reduced, so it is used as is
+// (omega0Reduced) and not reduced a second time.
+const flexText = (on, reducedThere) => (on ? (reducedThere ? 'Yes — Ω₀ reduced in Seismic Base Shear' : 'Yes — Ω₀ reduced here') : 'No');
+export const omegaUsed = inputs => {
+  const om = parseFloat(inputs.omega0) || 2.5;
+  return inputs.omega0Reduced ? om : omegaCollector(om, !!inputs.lightFrame);
+};
 
 export const elfDiaphragmCollector = {
   id: 'elf_diaphragm_collector',
@@ -30,7 +38,8 @@ export const elfDiaphragmCollector = {
     { key: 'massSource', label: 'Seismic Mass Takeoff', sourceType: 'seismic_mass_takeoff',
       extract: (outputs) => ({ perLevel: outputs.perLevel, totalSeismicWeight: outputs.totalSeismicWeight }) },
     { key: 'baseShearSource', label: 'Seismic Base Shear', sourceType: 'seismic_base_shear',
-      extract: (outputs) => ({ cs: outputs.cs, sds: outputs.sds, ie: outputs.ie, omega0: outputs.omega0, k: outputs.k }) },
+      extract: (outputs) => ({ cs: outputs.cs, sds: outputs.sds, ie: outputs.ie, omega0: outputs.omega0, k: outputs.k,
+        flexibleDiaphragm: outputs.flexibleDiaphragm == null ? null : !!outputs.flexibleDiaphragm }) },
   ],
   fields: [],
   outputFields: [],
@@ -60,6 +69,8 @@ export const elfDiaphragmCollector = {
         if (bs[key] == null) continue;
         if (!sameNumber(inputs[key], bs[key], 0.0005)) changes.push({ refKey: 'baseShearSource', label, from: inputs[key], to: bs[key] });
       }
+      if (bs.flexibleDiaphragm != null && (!!inputs.lightFrame !== bs.flexibleDiaphragm || !!inputs.omega0Reduced !== bs.flexibleDiaphragm))
+        changes.push({ refKey: 'baseShearSource', label: 'Flexible diaphragm (Ω₀ − 0.5)', from: flexText(!!inputs.lightFrame, !!inputs.omega0Reduced), to: flexText(bs.flexibleDiaphragm, true) });
     }
     return changes;
   },
@@ -76,6 +87,7 @@ export const elfDiaphragmCollector = {
     }
     const bs = linked.baseShearSource;
     if (bs) for (const [key] of BASE_SHEAR_FIELDS) if (bs[key] != null) inputs[key] = String(bs[key]);
+    if (bs && bs.flexibleDiaphragm != null) { inputs.lightFrame = bs.flexibleDiaphragm; inputs.omega0Reduced = bs.flexibleDiaphragm; }
     return inputs;
   },
 
@@ -129,7 +141,7 @@ export const elfDiaphragmCollector = {
 
     // §12.3.3.5 25 % increase: on forces without Ω₀ only (diaphragm design force, item 3, the wood-shear-wall exception)
     const inc = inputs.increase25 ? 1.25 : 1.0;
-    const om = omegaCollector(omega0, !!inputs.lightFrame);
+    const om = omegaUsed(inputs);
     const exc = !!inputs.woodWallException;
     sorted.forEach(lv => {
       lv.fpxDesignInc = round2(inc * lv.fpxDesign);
@@ -167,7 +179,7 @@ export const elfDiaphragmCollector = {
         designForce: lv.collectorDesign, governs: lv.governs, fcOverFpx: lv.fcOverFpx, kC: lv.kC,
       })),
       // the options as used (DA: Ω₀ shown, 25 % alignment check, base-shear match check)
-      options: { omega0, omegaCollector: om, rho, lightFrame: !!inputs.lightFrame, increase25: !!inputs.increase25, woodWallException: exc },
+      options: { omega0, omegaCollector: om, rho, lightFrame: !!inputs.lightFrame, omega0Reduced: !!inputs.omega0Reduced, increase25: !!inputs.increase25, woodWallException: exc },
       calcVersion: ELF_CALC_VERSION,
     };
   },
@@ -221,7 +233,7 @@ export const elfDiaphragmCollector = {
       clearEl(formBody);
 
       if (massItems.length > 0) {
-        const refSelect = el('select', { className: 'form-select', style: { maxWidth: '300px' },
+        const refSelect = el('select', { className: 'form-select', style: { maxWidth: '480px' },
           onChange(e) {
             if (e.target.value) {
               inputs.refs.massSource = e.target.value;
@@ -248,7 +260,7 @@ export const elfDiaphragmCollector = {
       }
 
       if (baseShearItems.length > 0) {
-        const bsSelect = el('select', { className: 'form-select', style: { maxWidth: '340px' },
+        const bsSelect = el('select', { className: 'form-select', style: { maxWidth: '480px' },
           onChange(e) {
             if (e.target.value) {
               inputs.refs.baseShearSource = e.target.value;
@@ -259,9 +271,12 @@ export const elfDiaphragmCollector = {
                 inputs.ie = String(linked.outputs.ie || '');
                 inputs.omega0 = String(linked.outputs.omega0 || '');
                 inputs.k = String(linked.outputs.k || '');
+                if (linked.outputs.flexibleDiaphragm != null) inputs.lightFrame = inputs.omega0Reduced = !!linked.outputs.flexibleDiaphragm;
               }
             } else {
               delete inputs.refs.baseShearSource;
+              // unlinked: Ω₀ keeps the reduced value it holds, so the tick goes off (no second reduction)
+              if (inputs.omega0Reduced) { inputs.lightFrame = false; inputs.omega0Reduced = false; }
             }
             renderAll();
           } });
@@ -289,10 +304,20 @@ export const elfDiaphragmCollector = {
 
       // options (v2, user 2026-11-10): one per line, each with what it does
       const toggleBox = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBottom: '0.75rem' } });
-      const tick = (key, label, note) => toggleBox.appendChild(el('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' } },
-        el('input', { type: 'checkbox', 'data-elf-option': key, checked: !!inputs[key], style: { marginTop: '3px' }, onChange(e) { inputs[key] = e.target.checked; } }),
+      const tick = (key, label, note, disabled = false) => toggleBox.appendChild(el('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.4rem', fontSize: '0.85rem', cursor: disabled ? 'default' : 'pointer' } },
+        el('input', { type: 'checkbox', 'data-elf-option': key, checked: !!inputs[key], disabled, style: { marginTop: '3px' }, onChange(e) { inputs[key] = e.target.checked; } }),
         el('span', null, label, el('span', { style: { display: 'block', fontSize: '0.75rem', color: 'var(--ink-tertiary)' } }, note))));
-      tick('lightFrame', 'Light-frame diaphragm — reduce Ω₀ by 0.5', 'Collector items 1 and 2 use Ω₀ − 0.5, not less than 2.0 (flexible diaphragm).');
+      // linked to Seismic Base Shear: the tick follows its "Flexible diaphragm" (one setting for both items)
+      const bsLinked = !!(inputs.refs && inputs.refs.baseShearSource);
+      tick('lightFrame', 'Light-frame diaphragm — reduce Ω₀ by 0.5',
+        bsLinked
+          ? (inputs.omega0Reduced
+            ? 'Follows the linked Seismic Base Shear: "Flexible diaphragm" is ticked there, so its Ω₀ = ' + (inputs.omega0 || '—') + ' is already reduced and is used as is in collector items 1 and 2. Change it on the Seismic Base Shear item.'
+            : inputs.lightFrame
+              ? 'Ticked here before it followed the linked Seismic Base Shear: Ω₀ is reduced here a second time. Press "Update from linked items" to take the Seismic Base Shear setting.'
+              : 'Follows the linked Seismic Base Shear — tick "Flexible diaphragm" there to reduce Ω₀ (then "Update from linked items" here).')
+          : 'Collector items 1 and 2 use Ω₀ − 0.5, not less than 2.0 (flexible diaphragm).',
+        bsLinked);
       tick('increase25', '25 % increase (§12.3.3.5)', 'Applied to the diaphragm design force and to collector item 3 / the exception — never to a force that includes Ω₀ (§12.3.3.5 exception).');
       tick('woodWallException', 'Structure braced entirely by wood light-frame shear walls (§12.10.2.1 Exception)',
         'Collectors and their connections need only resist the §12.10.1.1 forces with the 2.3.6 combinations: F_c = ρ·F_px,des (× 1.25 when ticked), no Ω₀.');
@@ -371,7 +396,8 @@ export const elfDiaphragmCollector = {
     sections.push({
       title: 'Options',
       rows: [
-        ['Light-frame diaphragm', o.lightFrame ? 'Ω₀ − 0.5, not less than 2.0 → Ω₀ = ' + (o.omegaCollector ?? '') + ' in collector items (1) and (2)' : 'No'],
+        ['Light-frame diaphragm', o.omega0Reduced ? 'Yes — Ω₀ = ' + (o.omegaCollector ?? '') + ' already reduced by 0.5 in the linked Seismic Base Shear (flexible diaphragm); used in collector items (1) and (2)'
+          : o.lightFrame ? 'Ω₀ − 0.5, not less than 2.0 → Ω₀ = ' + (o.omegaCollector ?? '') + ' in collector items (1) and (2)' : 'No'],
         ['25 % increase (§12.3.3.5)', o.increase25 ? 'Applied to F_{px,des} and collector item (3) / the exception (never with Ω₀)' : 'No'],
         ['Braced entirely by wood light-frame shear walls (§12.10.2.1 Exception)', o.woodWallException ? 'Yes — F_{c} = ρ·F_{px,des}' + (o.increase25 ? ' × 1.25' : '') + ', no Ω₀' : 'No'],
       ],
@@ -494,7 +520,8 @@ function collRow(r, o, n2, n3) {
   return [r.level, n2(r.omega0Fx) + g('1'), n2(r.omega0Fpx) + g('2'), n2(r.minForce) + g('3'), n2(r.designForce), n3(r.fcOverFpx), n3(r.kC)];
 }
 function OMEGA_NOTE(o) {
-  return 'Ω_{0} = ' + (o.omega0 ?? '') + (o.lightFrame ? ' → ' + (o.omegaCollector ?? '') + ' for collector items (1) and (2) (light-frame diaphragm: Ω_{0} − 0.5, not less than 2.0)' : '')
+  return 'Ω_{0} = ' + (o.omega0 ?? '') + (o.omega0Reduced ? ' (reduced by 0.5 for a flexible diaphragm in the linked Seismic Base Shear) for collector items (1) and (2)'
+    : o.lightFrame ? ' → ' + (o.omegaCollector ?? '') + ' for collector items (1) and (2) (light-frame diaphragm: Ω_{0} − 0.5, not less than 2.0)' : '')
     + '; ρ = ' + (o.rho ?? 1) + '. The 25 % increase (§12.3.3.5) ' + (o.increase25 ? 'is applied to F_{px,des} and to collector item (3) / the exception, never to a force with Ω_{0}.' : 'is not applied.')
     + (o.woodWallException ? ' Structure braced entirely by wood light-frame shear walls: collectors use the §12.10.2.1 Exception (no Ω_{0}).' : '')
     + ' ◄ = governing item.';

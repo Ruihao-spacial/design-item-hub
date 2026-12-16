@@ -8,6 +8,7 @@ import { drawPlan, newEditorState } from './tdPlanEditor.js';
 import { scaleCase, envelopeCase, drawShearEnvelope, drawMembers, drawNetShear, drawBasicShear, drawTdShear, runExtremes, comboFactor } from './tdViews.js';
 import { sectionAt } from './tdBasicShear.js';
 import { closes } from './tdNet.js';
+import { adjacentSpanText } from './tdAdjacentLoads.js';
 
 const f0 = v => (Number.isFinite(v) ? Math.round(v).toLocaleString('en-US') : '—');
 const f1 = v => (Number.isFinite(v) ? (Math.round(v * 10) / 10).toString() : '—');
@@ -32,7 +33,7 @@ export function reportLevels(out, cs) {
   if (cs.kind !== 'E') return [lv('W', 'ASD 0.6W', 1, cs, csR)];
   return [
     lv('E', 'ASD 0.7 × 1.0E', 1, cs, csR),
-    lv('D', 'ASD 0.7 × diaphragm level (k_D ' + fk(fl.diaphragm) + ((cs.above || []).some(a => a.V) ? ', walls above × Ω₀ ' + fk(fl.transfer) : '') + ')', fl.diaphragm,
+    lv('D', 'ASD 0.7 × diaphragm level (k_D ' + fk(fl.diaphragm) + ((cs.above || []).some(a => a.V && a.kind !== 'adjacent') ? ', walls above × Ω₀ ' + fk(fl.transfer) : '') + ')', fl.diaphragm,
       pickD(out.levelD, cs.id) || cs, revBasic ? pickD(rev.levelD, cs.id) || csR : null),
     lv('C', 'ASD 0.7 × collector level (k_C ' + fk(fl.collector) + ')', fl.collector, cs, csR),
   ];
@@ -147,7 +148,8 @@ export function daPdfSections(inputs, out, plan) {
   const S = [];
   const fl = out.forceLevels || {};
   const cases = (out.analysis && out.analysis.cases) || [];
-  const above = cases.some(cs => (cs.above || []).some(a => a.V));
+  const above = cases.some(cs => (cs.above || []).some(a => a.V && a.kind !== 'adjacent'));
+  const adjacent = (plan && plan.adjacentLoads) || []; // item 1: loads from an adjacent diaphragm
   const fails = (out.checks || []).filter(c => !c.ok && !c.warn), warns = [...(out.checks || []).filter(c => !c.ok && c.warn), ...(out.warnings || [])];
   S.push({ title: 'Diaphragm Analysis — DRAFT (TD engine: skill wood-diaph-transfer, not PE-approved)', rows: [
     ['Level', (inputs.level && inputs.level.name) || '—'],
@@ -157,6 +159,8 @@ export function daPdfSections(inputs, out, plan) {
     ['Values printed', 'ASD — 0.7E (seismic) / 0.6W (wind); the analysis runs at 1.0E / 1.0W. Seismic at three force levels: 1.0E, diaphragm (k_D) and collector (k_C).'],
     ['k_D / k_C', fk(fl.diaphragm || 1) + ' / ' + fk(fl.collector || 1) + ' — the full factors: the effect of ρ is already incorporated in the factor entered (no separate ρ)'],
     ...(above ? [['Walls above (transfer)', '× ' + (fl.increase ? 'max(Ω₀ ' + fk(fl.omega0 ?? 2.5) + ', 1.25) = ' + fk(fl.transfer ?? 2.5) : 'Ω₀ ' + fk(fl.omega0 ?? 2.5)) + ' at the diaphragm level (ASCE 7-22 §12.10.1.1; the 25 % is not combined with Ω₀, §12.3.3.5)']] : []),
+    ...(adjacent.length ? [['Loads from an adjacent diaphragm', adjacent.map(p => p.mark + ': ' + f2(p.V / 1000) + ' k ' + (p.loadKind === 'E' ? 'seismic' : 'wind') + ' along ' + p.dir + ' on grid ' + p.line + ', line load ' + p.klf.toFixed(3) + ' klf ' + adjacentSpanText(p)
+      + (p.note ? ' (' + p.note + ')' : '')).join('; ') + ' — 1.0, unfactored as entered; part of the own load (× k_D / k_C), never × Ω₀']] : []),
     ['Both senses', 'Every load case is analysed acting both ways (each by its own run). Unit shears: max |v| of the two; members: max T / max C of the two (signed).'],
     ['Shear Wall Design', out.wallLink ? 'Linked — it receives the 1.0E / 1.0W line forces of the entered sense and applies its own ρ and load combinations' : 'Not linked'],
     ['Checks', fails.length ? { t: fails.length + ' failed, ' + warns.length + ' warning(s) — see Checks', color: RED } : 'all passed' + (warns.length ? ', ' + warns.length + ' warning(s)' : '')],
@@ -204,7 +208,14 @@ export function daPdfSections(inputs, out, plan) {
       if (cs.offset) S.push({ title: 'Closure solver — ' + head + ' (1.0, entered sense)', table: {
         headers: ['Pass', ...cs.offset.passes[0].lines.map(l => l.name + ' (lb)'), 'Largest residual (lb)', 'Open runs'],
         rows: cs.offset.passes.map(p => [String(p.pass), ...cs.offset.passes[0].lines.map(l => f0((p.lines.find(x => x.name === l.name) || {}).P)), f1(p.maxRes), p.open ? String(p.open) : '0 ✓']) } });
-      const ab = (cs.above || []).filter(a => a.V);
+      const ab = (cs.above || []).filter(a => a.V && a.kind !== 'adjacent');
+      const pts = (cs.above || []).filter(a => a.V && a.kind === 'adjacent');
+      if (pts.length) {
+        const kc = comboFactor(cs.kind, 'ASD');
+        S.push({ title: 'Loads from an adjacent diaphragm — ' + head + ' (ASD)', table: {
+          headers: ['Load', 'Grid', 'Applied as a line load', '1.0 (k)', ...levels.map(L => (L.key === 'E' ? '1.0E level' : L.key === 'D' ? 'Diaphragm' : L.key === 'C' ? 'Collector' : 'ASD') + ' (k / klf)')],
+          rows: pts.map(a => [a.mark, a.line, adjacentSpanText(a), f2(a.V / 1000), ...levels.map(L => f2(a.V * kc * L.kL / 1000) + ' / ' + (a.V * kc * L.kL / 1000 / (a.to - a.from)).toFixed(3))]) } });
+      }
       if (ab.length) {
         const kc = comboFactor(cs.kind, 'ASD');
         S.push({ title: 'Walls of the story above — ' + head + ' (ASD)', table: {

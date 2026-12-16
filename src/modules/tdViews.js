@@ -7,9 +7,12 @@
 // The plan is drawn by tdPlanEditor.drawPlan (read-only use, result mode); the paint goes under its lines.
 import { el } from '../utils.js';
 import { drawPlan, newEditorState, zoomAt, zoomButtons, planLegend } from './tdPlanEditor.js';
-import { sectionAt } from './tdBasicShear.js';
+import { sectionAt, caseLoad } from './tdBasicShear.js';
 import { breaks, vNetAt, vtdAt, closes, memberN } from './tdNet.js';
 import { vAt } from './tdMembers.js';
+import { adjacentSpanText } from './tdAdjacentLoads.js';
+const f3k = v => (Number.isFinite(v) ? (Math.round(v * 1000) / 1000).toFixed(3) : '—');
+const f2k = v => (Number.isFinite(v) ? (Math.round(v * 100) / 100).toFixed(2) : '—');
 
 const NS = 'http://www.w3.org/2000/svg';
 const POS = '#2563eb', NEG = '#dc2626';
@@ -139,10 +142,16 @@ export function forcesShown(cs, lvl, k, fl, q, combo = null) {
     + `, acting ${combo.acts}${combo.envelope ? ' (envelope of both senses: max tension / max compression of the two runs)' : combo.reversed ? ' (reversed sense — its own full run)' : ' (entered sense)'}. ` + base
     + (combo.kc !== 1 ? ` All values below are × ${fmtK(combo.kc)} (${combo.basis}).` : '');
 }
-function forcesLevel(cs, lvl, k, fl, q) {
+// Loads from an adjacent diaphragm (item 1, 2026-12-14): part of the own load at every level (× k_D / k_C, never Ω₀)
+function adjacentNote(cs) {
+  const pts = (cs.above || []).filter(a => a.V && a.kind === 'adjacent');
+  return pts.length ? ' Includes the adjacent diaphragm load' + (pts.length > 1 ? 's ' : ' ') + pts.map(a => a.mark).join(', ') + ' (1.0' + cs.kind + ' as entered) — part of the own load: × k_D / k_C like it, never × Ω₀.' : '';
+}
+function forcesLevel(cs, lvl, k, fl, q) { return forcesLevelBase(cs, lvl, k, fl, q) + adjacentNote(cs); }
+function forcesLevelBase(cs, lvl, k, fl, q) {
   if (cs.kind !== 'E') return 'Forces shown: wind, 1.0W as entered on Setup → Wind loading (no factor).';
   // walls of the story above (step 7): the levels name both parts
-  const ab = (cs.above || []).filter(a => a.V);
+  const ab = (cs.above || []).filter(a => a.V && a.kind !== 'adjacent');
   if (ab.length) {
     const marks = ab.map(a => a.mark).join(', ');
     const om = fl.increase ? 'max(Ω₀ ' + fmtK(fl.omega0 ?? 2.5) + ', 1.25) = ' + fmtK(fl.transfer ?? 2.5) : fmtK(fl.omega0 ?? 2.5);
@@ -416,7 +425,16 @@ export function renderAnalysis(plan, results, pick) {
   if (envelope && csR.notClosed) box.appendChild(el('p', { style: { ...small, color: 'var(--fail)', margin: '0 0 0.4rem' } },
     'The reversed sense (' + acts.reversed + ') has member runs that do not close (' + csR.notClosed + ') — marked "open" below.'));
   // the walls of the story above at the level shown (step 7)
-  const abv = (cs0.above || []).filter(a => a.V);
+  const abv = (cs0.above || []).filter(a => a.V && a.kind !== 'adjacent');
+  const pts = (cs0.above || []).filter(a => a.V && a.kind === 'adjacent');
+  if (pts.length) { // item 1: the adjacent diaphragm loads at the level shown (× k_D / k_C like the own load; no Ω₀)
+    const fp = kc * kL;
+    const t = el('table', { className: 'dynamic-table', 'data-adjvalues': lvl, style: { fontSize: '0.78rem', marginBottom: '0.5rem' } });
+    t.appendChild(el('tr', null, el('th', null, 'Adjacent diaphragm load'), el('th', null, 'Grid'), el('th', null, 'Applied as a line load'), el('th', null, '1.0 (k)'), el('th', null, 'Shown (k)'), el('th', null, 'Shown (klf)'), el('th', null, 'Note')));
+    for (const a of pts) t.appendChild(el('tr', null, el('td', null, a.mark), el('td', null, a.line), el('td', null, adjacentSpanText(a)),
+      el('td', { className: 'mono' }, f2k(a.V / 1000)), el('td', { className: 'mono' }, f2k(a.V * fp / 1000)), el('td', { className: 'mono' }, f3k(a.V * fp / 1000 / (a.to - a.from))), el('td', null, a.note || '')));
+    box.appendChild(el('div', { className: 'table-scroll' }, t));
+  }
   if (abv.length) {
     const f = kc * (lvl === 'D' ? (fl.transfer ?? 2.5) : lvl === 'C' ? kL : 1);
     const t = el('table', { className: 'dynamic-table', 'data-abovevalues': lvl, style: { fontSize: '0.78rem', marginBottom: '0.5rem' } });
@@ -501,7 +519,7 @@ export function renderAnalysis(plan, results, pick) {
       el('td', { className: 'mono', style: { fontSize: '0.8rem' } }, ln.into ? 'into ' + ln.into.join(', ') : (ln.walls || []).map(w => (w.mark || 'wall') + ' ' + f0(w.share) + ' · ' + f1(w.v)).join('; ') || (ln.noWall ? 'no wall' : '—')),
       el('td', { style: { fontSize: '0.78rem' } }, (ln.walls || []).length ? (ln.walls[0].basis === 'swd' ? 'Shear Wall Design' : ln.walls[0].basis === 'group' ? 'by length across ' + ln.group : 'by length') : '')));
   }
-  const total = cs.diaphragms.reduce((t, d) => t + d.load, 0) * cs.sigma;
+  const total = caseLoad(cs);
   const sumLines = cs.lines.reduce((t, l) => t + l.P, 0);
   box.appendChild(el('div', { className: 'section-header', style: { marginTop: '0.8rem' } }, 'Line forces and wall shares'));
   box.appendChild(el('div', { className: 'table-scroll' }, lt));

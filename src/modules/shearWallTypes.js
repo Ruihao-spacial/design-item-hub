@@ -97,6 +97,19 @@ export function newDirection(name) {
   return { id: newDirId(), name: name || '', rho: 1.0, lines: [] };
 }
 
+// Wall height per line (user 2026-12-14, item 2): line.wallHeights = { [levelId]: ft } overrides the story's
+// floor-to-floor height for every wall of that line at that story — overturning, h/b, deflection, wall weight, post
+// column length, story drift h_sx and the elevation band. Blank / absent / ≤ 0 = the story height (as before).
+export function lineHeightOverride(line, levelId) {
+  const v = parseFloat(line && line.wallHeights ? line.wallHeights[levelId] : '');
+  return v > 0 ? v : null;
+}
+// The levels as one line sees them: the same array when the line has no override (results unchanged)
+export function lineLevels(levels, line) {
+  if (!line || !line.wallHeights || !(levels || []).some(l => lineHeightOverride(line, l.id) != null)) return levels;
+  return levels.map(l => { const h = lineHeightOverride(line, l.id); return h != null ? { ...l, floorToFloor: String(h), storyFloorToFloor: l.floorToFloor } : l; });
+}
+
 export function newLine(name) {
   return {
     id: newLineId(), name: name || '', totalLength: 60,

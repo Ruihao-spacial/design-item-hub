@@ -284,8 +284,9 @@ export const seismicBaseShear = {
 
       const flexCheck = el('input', { type: 'checkbox', checked: !!inputs.flexibleDiaphragm,
         onChange(e) { inputs.flexibleDiaphragm = e.target.checked; notifyChange(); renderAll(); } });
-      formBody.appendChild(el('label', { style: { display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.82rem', cursor: 'pointer', marginBottom: '0.5rem' } },
-        flexCheck, 'Flexible diaphragm — reduce Ω₀ by ½ where Ω₀ ≥ 2.5 (Table 12.2-1 footnote b)'));
+      formBody.appendChild(el('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '0.4rem', fontSize: '0.82rem', cursor: 'pointer', marginBottom: '0.5rem' } },
+        flexCheck, el('span', null, 'Flexible diaphragm — reduce Ω₀ by ½ where Ω₀ ≥ 2.5 (Table 12.2-1 footnote b)',
+          el('span', { style: { display: 'block', fontSize: '0.75rem', color: 'var(--ink-tertiary)' } }, 'Linked ELF Diaphragm & Collector items follow this tick (their "Light-frame diaphragm" box) and use this reduced Ω₀ as is.'))));
 
       // --- Period §12.8.2 ---
       formBody.appendChild(sectionLabel('Approximate Period — §12.8.2'));

@@ -13,7 +13,7 @@
 // takes all run residuals as equations and moves the unknowns together by Gauss–Newton (finite-difference Jacobian,
 // a tiny ridge so a force closure cannot fix — e.g. the equal split of Ch 8.4 A.2 — stays where it started). The
 // statics are linear, so one step closes a consistent model; the passes are kept as a table.
-import { lineGroups, shareGroup, groupForce, wallShares, basicCase, loadCases, aboveLoads } from './tdBasicShear.js';
+import { lineGroups, shareGroup, groupForce, wallShares, basicCase, loadCases, aboveLoads, caseLoad } from './tdBasicShear.js';
 import { tdFields, members, closes } from './tdNet.js';
 
 export const MAX_PASSES = 8;
@@ -122,7 +122,7 @@ export function closeCase(plan, cs, runCase, opts = {}) {
     }
     // equilibrium is an equation too (user test 2026-11-03): Σ line forces = the load. A consistent model satisfies it
     // already (every book case), so it moves nothing there; a model that cannot close no longer drifts off balance.
-    const eq = cs.lines.reduce((t, l) => t + l.P, 0) - cs.diaphragms.reduce((t, d) => t + d.load, 0) * cs.sigma;
+    const eq = cs.lines.reduce((t, l) => t + l.P, 0) - caseLoad(cs);
     r.push(EQ_WEIGHT * eq);
     if (Math.abs(eq) > 0.01) notExact++;
     return state = { r, open, notExact, maxRes, tdRuns, gF, eq };

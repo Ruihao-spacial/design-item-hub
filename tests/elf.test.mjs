@@ -153,4 +153,38 @@ test('DA: the +25 % tick must match the linked ELF 25 % box (only with walls abo
   assert.deepEqual(c(false, true, { above: { walls: [{ kind: 'through' }] } }), [], 'no wall ends at this floor');
 });
 
+const { seismicBaseShear: bsMod } = await import('../src/modules/seismicBaseShear.js');
+test('Ω₀ flexible-diaphragm link (2026-12-15): ELF follows Base Shear\'s tick and does not reduce its Ω₀ a second time', () => {
+  const bsDef = { groundMotionSource: 'manual', ss: '1.5', s1: '0.6', sms: '1.5', sm1: '0.9', siteClass: 'D', riskCategory: 'II',
+    systemKey: 'a15', rManual: '', omega0Manual: '', cdManual: '', periodType: 'other', hn: '25', flexibleDiaphragm: true };
+  const bsOut = bsMod.calc(bsDef);
+  const bsRef = elf.refs.find(r => r.key === 'baseShearSource');
+  const bs = bsRef.extract(bsOut);
+  assert.equal(bs.flexibleDiaphragm, true);
+  // an ELF linked before this change: Ω₀ copied (already reduced) and its own tick on → reduced twice today
+  const old = { ...base, omega0: String(bs.omega0), lightFrame: true, refs: { baseShearSource: 'bs-1' } };
+  assert.equal(run(old).options.omegaCollector, Math.max(2, bs.omega0 - 0.5), 'stored items keep their numbers until updated');
+  const ch = elf.linkDiff(old, { baseShearSource: bs });
+  const flex = ch.filter(c => c.label === 'Flexible diaphragm (Ω₀ − 0.5)');
+  assert.deepEqual(flex.map(c => [c.from, c.to]), [['Yes — Ω₀ reduced here', 'Yes — Ω₀ reduced in Seismic Base Shear']], 'the double reduction shows as a link change');
+  const upd = elf.applyLinks(JSON.parse(JSON.stringify(old)), { baseShearSource: bs });
+  assert.equal(upd.lightFrame, true); assert.equal(upd.omega0Reduced, true);
+  const o = run(upd);
+  assert.equal(o.options.omegaCollector, bs.omega0, 'after Update: Base Shear\'s reduced Ω₀ as is');
+  assert.deepEqual(elf.linkDiff(upd, { baseShearSource: bs }), [], 'in sync after Update');
+  // Base Shear tick off → ELF tick off, Ω₀ = the tabulated value, no reduction
+  const bsOff = bsRef.extract(bsMod.calc({ ...bsDef, flexibleDiaphragm: false }));
+  const upd2 = elf.applyLinks(JSON.parse(JSON.stringify(upd)), { baseShearSource: bsOff });
+  assert.equal(upd2.lightFrame, false); assert.equal(upd2.omega0Reduced, false);
+  assert.equal(run(upd2).options.omegaCollector, bsOff.omega0);
+  assert.equal(bsOff.omega0 - bs.omega0, 0.5, 'Base Shear reduces by 0.5 when ticked');
+  // form: linked → the tick is the Base Shear one (disabled); unlinked → editable as before
+  const box = document.createElement('div');
+  elf.renderForm(box, { ...upd, increase25: false, woodWallException: false, notes: '' }, () => {}, []);
+  assert.ok(box.querySelector('[data-elf-option="lightFrame"]').disabled, 'linked: follows Base Shear');
+  const box2 = document.createElement('div');
+  elf.renderForm(box2, { ...base, lightFrame: false, increase25: false, woodWallException: false, notes: '' }, () => {}, []);
+  assert.ok(!box2.querySelector('[data-elf-option="lightFrame"]').disabled, 'unlinked: editable');
+});
+
 console.log(passed + ' passed');

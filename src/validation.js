@@ -1,4 +1,5 @@
 import { ASSEMBLY_TYPES } from './modules/flatLoadMaterials.js';
+import { lineLevels } from './modules/shearWallTypes.js';
 import { parseDiaphragm, beamErrors } from './modules/diaphragmToLrsCalc.js';
 
 const isPresent = value => value !== '' && value !== null && value !== undefined;
@@ -154,6 +155,8 @@ function validateShearWall(inputs, errors) {
       requirePositive(errors, line.totalLength, `${lineLabel} total length`);
       const lineLength = asNumber(line.totalLength);
       const walls = Array.isArray(line.walls) ? line.walls : [];
+      // wall height of the line per story (item 2): blank = story height; a value must be > 0
+      Object.entries(line.wallHeights || {}).forEach(([id, v]) => { if (String(v).trim() !== '' && !(asNumber(v) > 0)) errors.push(`${lineLabel} wall height at ${(levels.find(l => l.id === id) || {}).name || 'a level'} must be greater than 0.`); });
       // a line with no walls yet can be saved (user 2026-12-10): the calc runs, and a line that carries load with no wall
       // fails its story-shear check (G2) in the results
       walls.forEach((wall, wallIndex) => {
@@ -174,7 +177,7 @@ function validateShearWall(inputs, errors) {
           if ((wall.openings || []).length) errors.push(`${wallLabel}: a Strong-Wall SSWH panel cannot have openings.`);
           if (!['12', '15', '18', '21', '24'].includes(String(wall.wswhWidth))) errors.push(`${wallLabel}: pick an SSWH width (12, 15, 18, 21 or 24 in).`);
         } else {
-          validateWallOpenings(errors, wall, wallLabel, levels.find(l => l.id === wall.levelId));
+          validateWallOpenings(errors, wall, wallLabel, lineLevels(levels, line).find(l => l.id === wall.levelId));
         }
       });
     });

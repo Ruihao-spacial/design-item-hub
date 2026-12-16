@@ -188,7 +188,8 @@ const guessLoadDir = name => {
   if (/N-?S|S-?N|^Y$/.test(n)) return 'y';
   return '';
 };
-const natural = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+import { byName } from '../naturalSort.js';
+const natural = byName; // natural order (src/naturalSort.js)
 export function gridChoicesForDir(inputs, dir, sources) {
   const on = planLinkOn(inputs);
   const src = on ? null : (sourcesWithPlan(sources).find(s => s.id === defaultSourceId(inputs, sources)) || null);

@@ -11,7 +11,7 @@
 // end) and must return to ~0 at its high end: the closure check (book Ex 3.3). Simpson's rule per piece is exact for
 // the piecewise linear / quadratic shears; interior extremes (q changing sign) are found by bisection.
 import { vAt, wallR } from './tdMembers.js';
-import { lineParts } from './tdBasicShear.js';
+import { lineParts, caseLoad } from './tdBasicShear.js';
 
 const EPS = 1e-6, NUDGE = 1e-5;
 // Member closure (user 2026-10-30; values 30 lb / 5 % user 2026-11-03): a run closes when |residual| ≤ the larger of a
@@ -176,7 +176,7 @@ export function memberN(m, p) {
 export function netChecks(plan, cs, runs, frames) {
   const out = [];
   const tag = (cs.dir === 'y' ? '↕' : '↔') + ' ' + (cs.kind === 'E' ? 'E' : 'W');
-  const total = cs.diaphragms.reduce((t, d) => t + d.load, 0) * cs.sigma, sum = cs.lines.reduce((t, l) => t + l.P, 0);
+  const total = caseLoad(cs), sum = cs.lines.reduce((t, l) => t + l.P, 0);
   out.push({ caseId: cs.id, code: 'equilibrium', ok: Math.abs(total - sum) <= Math.max(0.5, 1e-6 * Math.abs(total)),
     msg: `${tag}: load ${Math.round(total)} lb = Σ line forces ${Math.round(sum)} lb` });
   let n = 0;

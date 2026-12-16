@@ -189,7 +189,7 @@ export const seismicMassTakeoff = {
         el('label', { className: 'form-label' }, 'Direction'), dirSelect));
 
       if (flatLoadItems.length > 0) {
-        const refSelect = el('select', { className: 'form-select', style: { maxWidth: '300px' },
+        const refSelect = el('select', { className: 'form-select', style: { maxWidth: '480px' },
           onChange(e) {
             if (e.target.value) inputs.refs.flatLoadSource = e.target.value;
             else delete inputs.refs.flatLoadSource;
@@ -287,7 +287,7 @@ export const seismicMassTakeoff = {
             el('span', { style: { fontSize: '0.7rem', color: 'var(--ink-tertiary)' } }, ':12'),
           ));
           if (hasAsm) {
-            const asmSel = el('select', { className: 'form-select', style: { fontSize: '0.78rem' },
+            const asmSel = el('select', { className: 'form-select', style: { fontSize: '0.78rem', minWidth: '200px' },
               onChange(e) {
                 row.refKey = e.target.value;
                 if (e.target.value) { const a = assemblies.find(x => x.id === e.target.value); if (a) row.psf = assemblyDLpsf(a); }
@@ -346,7 +346,7 @@ export const seismicMassTakeoff = {
           r.appendChild(el('input', { className: 'form-input mono', type: 'number', placeholder: 'ft', value: numOrBlank(row.length),
             onChange(e) { row.length = e.target.value; renderAll(); } }));
           if (hasAsm) {
-            const asmSel = el('select', { className: 'form-select', style: { fontSize: '0.78rem' },
+            const asmSel = el('select', { className: 'form-select', style: { fontSize: '0.78rem', minWidth: '200px' },
               onChange(e) {
                 row.refKey = e.target.value;
                 if (e.target.value) { const a = assemblies.find(x => x.id === e.target.value); if (a) row.psf = assemblyDLpsf(a); }

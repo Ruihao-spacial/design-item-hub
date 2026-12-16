@@ -320,6 +320,40 @@ member runs are still open → the other direction.
 - **Also fixed:** `tdMembers.crossForce` now breaks at the ends of the walls above. A TD reading a strut on such a grid
   got the wrong force (8 000 instead of −2 000 lb).
 
+## Loads from an adjacent diaphragm (user 2026-12-14, item 1; reworked 2026-12-15)
+Use: a residential addition that extends the house on one side; its diaphragm is not drawn. Its reaction is entered on
+Setup → Seismic / Wind loading → "Loads from an adjacent diaphragm" (one "+" button per load kind; `inputs.adjacentLoads`,
+optional — absent = none, no schema change; `src/modules/tdAdjacentLoads.js`).
+- Input: name, load direction (x / y), load in kips at 1.0E / 1.0W (unfactored), the grid it is applied on (a grid along
+  the load), "between grid … and …" (two cross grids; both blank = the full depth of the diaphragms the grid crosses),
+  note. The row shows the line load in klf = kips / length.
+- Path: like the force of a wall above that ends at this floor — a uniform source (klf) on the grid's member over that
+  stretch, and a concentrated load at the grid on the diaphragm(s) spanning across it (shared by depth). The member
+  (collector) shows the drag and every closure check covers it. Example: 1 k on a grid at x = 40 of a 100 × 50 ft
+  diaphragm → 600 / 400 lb to the two wall lines; over the full depth the collector carries 0, between y 0 and 20 it
+  peaks at 600 lb (50 − 20 plf over 20 ft).
+- Levels (user): part of the own load — 1.0E level as entered, diaphragm level × k_D, collector level × k_C, never × Ω₀;
+  ASD view × 0.7 / 0.6 like every load. It acts with the load case and is reversed with it (both senses). Shear Wall
+  Design receives the 1.0 line forces including it.
+- Where it goes (user 2026-12-15, "a grid at the edge"): a grid inside a diaphragm → into the diaphragm(s) whose sheathing
+  lies on its stretch (shared by that depth; `sheathed`); a line of resistance (a support line, or a grid with walls of
+  this level) → straight into that line's force (`cs.lineLoads`, counted in the case load by `caseLoad`); the free end of a
+  diaphragm (an overhang tip at the outline edge) → a concentrated load exactly at that end (`end` point). "Full depth" =
+  the sheathing along the grid within the grid's own extent (diaphragm rectangles, not bounding boxes); in separate
+  stretches → pick the two grids. Refused: a grid of an offset wall line (walls on several grids). 26998 Roof checked:
+  every grid either closes or gets a message, except 9E (y 42.5, the narrow free end of D6 next to grid 9) — its x case
+  stays open by 250 lb on four lines (open item).
+- The kips are a size (> 0, user 2026-12-15): it always acts in the same direction as the seismic / wind load of that
+  direction; a negative value is refused.
+- Errors: no grid, a negative load, a grid off the outline, a stretch not inside the outline (e.g. through a notch), one
+  end only, a stretch past the diaphragms, a grid that is a support line / crosses no diaphragm, no load of that kind
+  and direction. Blank kips = left out (warning).
+- Setup (user 2026-12-15): one "+" button per page, title without (E) / (W); the grid pickers name grids off the plan
+  ("— off the plan") and cross grids whose crossing with the chosen grid is outside the outline; this list's errors show
+  right under its title (issues carry `ref` = the row id).
+- Shown: a pink strip with arrows beside the grid labelled with its klf (plan), Analysis tab table per level (k and klf)
+  and "Forces shown" note, PDF header row (Summary) and a per-case table (Detailed). Tests `tests/round1214.test.mjs`.
+
 ## Loads: seismic vs wind (2026-10-30)
 - **No seismic load / No wind load** (user 2026-11-03): a button on each Setup loading page stores `inputs.noLoad.E / W`
   (no schema change; normaliser default false); it is the first thing on its page. Declared (seismic): only the level

@@ -2,6 +2,7 @@ import { supabase } from './supabaseClient.js';
 import { sanitizeProjectNumber } from './utils.js';
 import { buildSaveItemArgs, mapRevisionHistory } from './itemPersistence.js';
 import { cloneProjectRows, cloneItemRow } from './clone.js';
+import { sortItems, ORDER_TYPE, orderRow } from './itemOrder.js';
 
 // ===== projects =====
 
@@ -55,6 +56,8 @@ export async function cloneProject(source, rawNumber, name) {
 
   const { data: { user } } = await supabase.auth.getUser();
   const rows = cloneProjectRows(items, created.projectNumber, user?.id);
+  // the copy keeps the page order of the source (items come sorted) when the source has one
+  if (rows.length && items.order) rows.push(orderRow(created.projectNumber, rows.map(r => r.id)));
   if (rows.length) {
     const { error } = await supabase.from('items').insert(rows);
     if (error) {
@@ -62,7 +65,7 @@ export async function cloneProject(source, rawNumber, name) {
       return { success: false, error: 'The calculations could not be copied: ' + error.message };
     }
   }
-  return { success: true, projectNumber: created.projectNumber, count: rows.length };
+  return { success: true, projectNumber: created.projectNumber, count: items.length };
 }
 
 export async function updateProjectStatus(projectNumber, status) {
@@ -119,14 +122,36 @@ const ITEM_SELECT = `
   revision_history:item_revisions(updated_at, updated_by)
 `;
 
+// The project's calculations in their page order (src/itemOrder.js). The hidden order row is not a calculation: it is
+// left out of the list (list.order = its id list, list.orderRowId = its row; both absent when the project has none).
 export async function listItems(projectNumber) {
-  const { data, error } = await supabase
-    .from('items')
-    .select(ITEM_SELECT)
-    .eq('project_number', projectNumber)
-    .order('created_at', { ascending: false });
+  const { data, error } = await supabase.from('items').select(ITEM_SELECT).eq('project_number', projectNumber).order('created_at', { ascending: false });
   if (error) throw error;
-  return data.map(mapItemRow);
+  const ord = data.find(r => r.type === ORDER_TYPE) || null;
+  const order = ord && ord.inputs && Array.isArray(ord.inputs.order) ? ord.inputs.order : null;
+  const list = sortItems(data.filter(r => r.type !== ORDER_TYPE).map(mapItemRow), order);
+  Object.defineProperty(list, 'order', { value: order, enumerable: false });
+  Object.defineProperty(list, 'orderRowId', { value: ord ? ord.id : null, enumerable: false });
+  return list;
+}
+
+// The calculations of a project in a new order (ids top first): written to the project's order row only
+export async function setItemOrder(projectNumber, ids) {
+  const { data, error } = await supabase.from('items').select('id').eq('project_number', projectNumber).eq('type', ORDER_TYPE).limit(1);
+  if (error) throw error;
+  const res = data && data.length
+    ? await supabase.from('items').update({ inputs: { order: ids } }).eq('id', data[0].id)
+    : await supabase.from('items').insert(orderRow(projectNumber, ids));
+  if (res.error) throw res.error;
+}
+
+// Before a calculation is added (user 2026-12-14: new ones go to the bottom): a project without an order row gets one
+// with today's order (newest first), so the new calculation, not in the list, shows after them
+async function keepOrderBeforeAdd(projectNumber) {
+  const { data, error } = await supabase.from('items').select('id, type, created_at').eq('project_number', projectNumber).order('created_at', { ascending: false });
+  if (error || !data || data.some(r => r.type === ORDER_TYPE)) return;
+  const { error: e2 } = await supabase.from('items').insert(orderRow(projectNumber, data.map(r => r.id)));
+  if (e2) console.error('Calculation order not kept:', e2);
 }
 
 export async function getItem(itemId) {
@@ -157,9 +182,8 @@ export async function saveItem({ itemId, projectNumber, module: mod, inputs, res
 
   if (!itemId) {
     const { data: { user } } = await supabase.auth.getUser();
-    const { data, error } = await supabase
-      .from('items')
-      .insert({
+    await keepOrderBeforeAdd(projectNumber); // a new calculation goes to the bottom (user 2026-12-14)
+    const { data, error } = await supabase.from('items').insert([{
         project_number: projectNumber,
         type: mod.id,
         label,
@@ -172,11 +196,9 @@ export async function saveItem({ itemId, projectNumber, module: mod, inputs, res
         entered_by: user?.id,
         archived: false,
         revisions: [],
-      })
-      .select('id')
-      .single();
+      }]).select('id');
     if (error) throw error;
-    return data.id;
+    return data[0].id;
   }
 
   const { data, error } = await supabase.rpc('save_item', buildSaveItemArgs({
@@ -197,6 +219,7 @@ export async function saveItem({ itemId, projectNumber, module: mod, inputs, res
 export async function duplicateItem(item, fallbackName) {
   const { data: { user } } = await supabase.auth.getUser();
   const row = cloneItemRow(item, user?.id, fallbackName);
+  await keepOrderBeforeAdd(item.projectNumber); // the copy goes to the bottom
   const { error } = await supabase.from('items').insert(row);
   if (error) throw error;
   return row.id;

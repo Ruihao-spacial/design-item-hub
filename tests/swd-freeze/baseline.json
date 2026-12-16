@@ -3,45 +3,45 @@
   "parts": {
    "definition": "58225c68ecbfbd86",
    "results": "c47aeb721baa7af6",
-   "form": "79cee1b236194478",
+   "form": "1659170566809e04",
    "resultsPage": "4aced84b9df2ec8f",
-   "pdf": "ca4ee4434c22707d",
+   "pdf": "599f5416ba547512",
    "line Line A · elevation": "90180988057beee0",
    "line Line A · elevation + results": "489dc5f20b8d3a28",
    "line Line A · PDF forces": "2fcf97c99fa70e0d",
    "line Line A · PDF hardware": "fca0744f1d154f82",
    "line Line B · elevation": "e71111a5949e1c20",
-   "line Line B · elevation + results": "5533dbca7dbfb89a",
+   "line Line B · elevation + results": "8c3fdbdf106df54a",
    "line Line B · PDF forces": "65490ca9e85a1bbc",
-   "line Line B · PDF hardware": "414389f7a9dfec19",
+   "line Line B · PDF hardware": "006dce973303779e",
    "line Line C · elevation": "f415e51f6b4813b2",
-   "line Line C · elevation + results": "8e850721505caa2b",
-   "line Line C · PDF forces": "068411e535fefd97",
-   "line Line C · PDF hardware": "3e053b178847e886"
+   "line Line C · elevation + results": "65aace7b0b9927fa",
+   "line Line C · PDF forces": "9616a3a296227668",
+   "line Line C · PDF hardware": "833b20b7faae6bfd"
   }
  },
  "fixtures/tc1-two-story.json": {
   "parts": {
    "definition": "2ae3be04187b9248",
    "results": "3d08b291ef6c7b4a",
-   "form": "2bdc91f0a3b556a1",
+   "form": "13859b783648e4bb",
    "resultsPage": "574df8e024ee7854",
-   "pdf": "2a8288b81376539c",
+   "pdf": "5b33260ed5aed475",
    "line Line A · elevation": "c3a923b5ad493594",
    "line Line A · elevation + results": "aca89b7b86037d2b",
    "line Line A · PDF forces": "074300389362b237",
    "line Line A · PDF hardware": "57863d8b60f315b9",
    "line Line 1 · elevation": "9e8095c90c0bd29f",
-   "line Line 1 · elevation + results": "fa63ec30742cbc64",
+   "line Line 1 · elevation + results": "5e7ab6aa4f2fd497",
    "line Line 1 · PDF forces": "8e4512276cea2faa",
-   "line Line 1 · PDF hardware": "6907a596ac404d94"
+   "line Line 1 · PDF hardware": "cdd091bd4b72e3e5"
   }
  },
  "legacy/schema10-zero-share.json": {
   "parts": {
    "definition": "ca9780951d3c7964",
    "results": "a93bb796b0ffce11",
-   "form": "889f5ea3e4bb7d8d",
+   "form": "451233718f8b1893",
    "resultsPage": "b98cfa06fc2b8bad",
    "pdf": "51f83d2174b03625",
    "line Line A · elevation": "c59109a099f27481",
@@ -54,7 +54,7 @@
   "parts": {
    "definition": "2c5c633496b9197f",
    "results": "cada9e7b16aeba75",
-   "form": "33e1e83996d9a4df",
+   "form": "d60b40498ad623d8",
    "resultsPage": "b2d8283d0d9acc2f",
    "pdf": "e01295a1e31b3bae",
    "line Line A · elevation": "3b981ac9badd80fb",
@@ -71,24 +71,24 @@
   "parts": {
    "definition": "2ae3be04187b9248",
    "results": "3d08b291ef6c7b4a",
-   "form": "2bdc91f0a3b556a1",
+   "form": "13859b783648e4bb",
    "resultsPage": "574df8e024ee7854",
-   "pdf": "2a8288b81376539c",
+   "pdf": "5b33260ed5aed475",
    "line Line A · elevation": "c3a923b5ad493594",
    "line Line A · elevation + results": "aca89b7b86037d2b",
    "line Line A · PDF forces": "074300389362b237",
    "line Line A · PDF hardware": "57863d8b60f315b9",
    "line Line 1 · elevation": "9e8095c90c0bd29f",
-   "line Line 1 · elevation + results": "fa63ec30742cbc64",
+   "line Line 1 · elevation + results": "5e7ab6aa4f2fd497",
    "line Line 1 · PDF forces": "8e4512276cea2faa",
-   "line Line 1 · PDF hardware": "6907a596ac404d94"
+   "line Line 1 · PDF hardware": "cdd091bd4b72e3e5"
   }
  },
  "legacy/schema2-phase1.json": {
   "parts": {
    "definition": "b2ddc1ae6e3665dc",
    "results": "2173391b3361dbe0",
-   "form": "629c6d80a4b0f589",
+   "form": "8b9b12d5d8f547b0",
    "resultsPage": "b7dc39e2e711c20a",
    "pdf": "42eea38cef310c6c",
    "line Line 1 · elevation": "484ab0a7cd5c572c",
@@ -105,7 +105,7 @@
   "parts": {
    "definition": "1a721ace31f6aad6",
    "results": "5f1b4b12ac2b775b",
-   "form": "c27ecbb2a34b25ff",
+   "form": "3364e68b8e58a77c",
    "resultsPage": "3dbcfa6f87dea7fd",
    "pdf": "d6bb9b56788808d1",
    "line Line 1 · elevation": "e485dbee09cf0c6c",
@@ -138,17 +138,17 @@
   "parts": {
    "definition": "3c428c1c9bac91ab",
    "results": "aafa9d8f3cec675e",
-   "form": "c27ecbb2a34b25ff",
+   "form": "3364e68b8e58a77c",
    "resultsPage": "df5a30ba8dee6f1f",
-   "pdf": "854dc9817d3fe2ca",
+   "pdf": "45475bc484ef7a15",
    "line Line 1 · elevation": "e485dbee09cf0c6c",
    "line Line 1 · elevation + results": "6c6697560d20ef24",
    "line Line 1 · PDF forces": "c4b49c203559dd73",
    "line Line 1 · PDF hardware": "4f597464f72d60ca",
    "line Line 2 · elevation": "d36b056b7a619c95",
-   "line Line 2 · elevation + results": "5051cb0c75bdc09d",
-   "line Line 2 · PDF forces": "f7bd5901802b5d50",
-   "line Line 2 · PDF hardware": "ee0387c8b4fde289",
+   "line Line 2 · elevation + results": "71918d7b1750552e",
+   "line Line 2 · PDF forces": "6cd3863573952565",
+   "line Line 2 · PDF hardware": "1cc853a8d485dbf7",
    "line Line 3 · elevation": "3a6a4a04501469d1",
    "line Line 3 · elevation + results": "e7869f8228a1e382",
    "line Line 3 · PDF forces": "a5db590780457ea9",
@@ -171,17 +171,17 @@
   "parts": {
    "definition": "476cdf8b1231c0b6",
    "results": "8b0f223eaad70a00",
-   "form": "c27ecbb2a34b25ff",
+   "form": "3364e68b8e58a77c",
    "resultsPage": "a66a02ec14b9d674",
-   "pdf": "0048bca1ec83751d",
+   "pdf": "ba074cb1024aedff",
    "line Line 1 · elevation": "e485dbee09cf0c6c",
    "line Line 1 · elevation + results": "6c6697560d20ef24",
    "line Line 1 · PDF forces": "c4b49c203559dd73",
    "line Line 1 · PDF hardware": "4f597464f72d60ca",
    "line Line 2 · elevation": "eebab212e5d738aa",
-   "line Line 2 · elevation + results": "32ad344d993bc39c",
-   "line Line 2 · PDF forces": "ad0cb37d2bad1071",
-   "line Line 2 · PDF hardware": "5c3cea2e36f8e03e",
+   "line Line 2 · elevation + results": "4998e1c5aae9234c",
+   "line Line 2 · PDF forces": "e36f9a6907600bf2",
+   "line Line 2 · PDF hardware": "acc7b161368bbb5d",
    "line Line 3 · elevation": "3a6a4a04501469d1",
    "line Line 3 · elevation + results": "e7869f8228a1e382",
    "line Line 3 · PDF forces": "a5db590780457ea9",
@@ -204,17 +204,17 @@
   "parts": {
    "definition": "fa649d824add3c7b",
    "results": "043385af4a2e2d1d",
-   "form": "c27ecbb2a34b25ff",
+   "form": "3364e68b8e58a77c",
    "resultsPage": "cde75e7eb4a06a4f",
-   "pdf": "ca92c1c3759978e0",
+   "pdf": "6c1a6dce9e3ba370",
    "line Line 1 · elevation": "e485dbee09cf0c6c",
    "line Line 1 · elevation + results": "6c6697560d20ef24",
    "line Line 1 · PDF forces": "c4b49c203559dd73",
    "line Line 1 · PDF hardware": "4f597464f72d60ca",
    "line Line 2 · elevation": "12f5653d605b0b81",
-   "line Line 2 · elevation + results": "abfc1ea1ca0a5a6b",
-   "line Line 2 · PDF forces": "06e67217cc5dc069",
-   "line Line 2 · PDF hardware": "02382bab49d6d48c",
+   "line Line 2 · elevation + results": "c397357edf31a6a6",
+   "line Line 2 · PDF forces": "1f49b353fd944721",
+   "line Line 2 · PDF hardware": "de752d40b5c4bb2d",
    "line Line 3 · elevation": "3a6a4a04501469d1",
    "line Line 3 · elevation + results": "e7869f8228a1e382",
    "line Line 3 · PDF forces": "a5db590780457ea9",
@@ -237,17 +237,17 @@
   "parts": {
    "definition": "631b4bddcdd3d888",
    "results": "181910497379fb44",
-   "form": "ac9ec83ca1021deb",
+   "form": "8fb3b3614df9348b",
    "resultsPage": "00485f873a0d3a9e",
-   "pdf": "db7cd2d6b4af5c8d",
+   "pdf": "c2983b6af913b9c3",
    "line Line 1 · elevation": "b0f726dd3c6da6ed",
    "line Line 1 · elevation + results": "064ba77c0423f175",
    "line Line 1 · PDF forces": "190e71210e5f095e",
    "line Line 1 · PDF hardware": "c60eab46f92fba3f",
    "line Line 2 · elevation": "12f5653d605b0b81",
-   "line Line 2 · elevation + results": "58cdc3b5d75e764e",
-   "line Line 2 · PDF forces": "06e67217cc5dc069",
-   "line Line 2 · PDF hardware": "5e8da85df6c477af",
+   "line Line 2 · elevation + results": "d67272a1f5b010b0",
+   "line Line 2 · PDF forces": "1f49b353fd944721",
+   "line Line 2 · PDF hardware": "a2d7631177333a43",
    "line Line 3 · elevation": "3a6a4a04501469d1",
    "line Line 3 · elevation + results": "e7869f8228a1e382",
    "line Line 3 · PDF forces": "a5db590780457ea9",
@@ -270,24 +270,24 @@
   "parts": {
    "definition": "ffbaa9404e64309a",
    "results": "524be957bb95c72f",
-   "form": "287365c7354cb701",
+   "form": "02072d3f1988d09c",
    "resultsPage": "e0207456ee0759ec",
-   "pdf": "ee79fd22888f5adf",
+   "pdf": "ae72e80e39175004",
    "line Line A · elevation": "11057365221a0596",
    "line Line A · elevation + results": "b7001936e37070d4",
    "line Line A · PDF forces": "84696a11abb4d400",
    "line Line A · PDF hardware": "e25ff3be13f1d82a",
    "line Line 1 · elevation": "2fa8f1d4652b92c2",
-   "line Line 1 · elevation + results": "90027e30a36c20ae",
+   "line Line 1 · elevation + results": "c6848d779663200e",
    "line Line 1 · PDF forces": "16a07473c6fa4ede",
-   "line Line 1 · PDF hardware": "3dfb8a4438c1ff64"
+   "line Line 1 · PDF hardware": "4464243b5ae530a3"
   }
  },
  "legacy/schema9-segmented-window.json": {
   "parts": {
    "definition": "e8643ccd0cccaf62",
    "results": "6157b614ba0269a9",
-   "form": "05e92f9e11d291db",
+   "form": "3f94ef4f64be9d5c",
    "resultsPage": "4e623b522bf46d5c",
    "pdf": "782062833acd4129",
    "line Line A · elevation": "332a149879fd7768",
@@ -300,7 +300,7 @@
   "parts": {
    "definition": "bb315fdab889c229",
    "results": "7d95c49c93c7c8ea",
-   "form": "3959ce102db10c37",
+   "form": "1576fbe4e7cd79ee",
    "resultsPage": "0f12d5f3f1af0cbf",
    "pdf": "422f4dd1778fbaf7",
    "line Line A · elevation": "93553c384bf08c46",
@@ -313,7 +313,7 @@
   "parts": {
    "definition": "636e2ddfc552a1c6",
    "results": "6720a14c7148b2d7",
-   "form": "edbb91da6c73b363",
+   "form": "283f90e73b80201f",
    "resultsPage": "fa0e2aeaa63d1484",
    "pdf": "60680deca090167f",
    "line Line A · elevation": "42b1652b46488aee",
@@ -326,7 +326,7 @@
   "parts": {
    "definition": "1e9c268ca54ce0bc",
    "results": "550774c2fbbc3848",
-   "form": "898a6b6fb28943de",
+   "form": "6192ea5108f2ebc5",
    "resultsPage": "282846d62ef78fdb",
    "pdf": "8ae7eb0d2a55628a",
    "line Line A · elevation": "064c859c25a127c1",
@@ -339,7 +339,7 @@
   "parts": {
    "definition": "d38d306aa563febd",
    "results": "f1cfa9a8fba39fe8",
-   "form": "a71cdd61e01ea951",
+   "form": "1aafef2cf04bee66",
    "resultsPage": "c64bd16277150aaa",
    "pdf": "abbf3e7565e51285",
    "line Line A · elevation": "9af43eead04b9c01",
@@ -352,7 +352,7 @@
   "parts": {
    "definition": "371a99ef76fc56d5",
    "results": "dd0147050c627159",
-   "form": "3b96c8c9f525dfd4",
+   "form": "0064652f9df572cd",
    "resultsPage": "aa5bd6921e4ffb68",
    "pdf": "4028bc11dc059888",
    "line Line A · elevation": "c8e8ae4d95d94e89",
@@ -365,50 +365,50 @@
   "parts": {
    "definition": "302bac597e49c327",
    "results": "40fe0d38c1247d1f",
-   "form": "b018a82e7d158561",
+   "form": "08bbe6a19f984f88",
    "resultsPage": "13c12c1b8e35423f",
-   "pdf": "c282c94e0c69e493",
+   "pdf": "a6ffa23e26291586",
    "line Line A · elevation": "34c229f42b2b74f3",
    "line Line A · elevation + results": "7bf4657ab90f5e40",
    "line Line A · PDF forces": "22de0b303d8f3ee1",
    "line Line A · PDF hardware": "3a25130f870dbc88",
    "line Line B · elevation": "548c1fc9635a5b4a",
-   "line Line B · elevation + results": "999e7f55bb4cc77f",
+   "line Line B · elevation + results": "25257ebcc88f970a",
    "line Line B · PDF forces": "b28e4af0f226f601",
-   "line Line B · PDF hardware": "19643eb83ce44577"
+   "line Line B · PDF hardware": "996537a7e916ace6"
   }
  },
  "cases/V10-transfer-beam.json": {
   "parts": {
    "definition": "6913458c60bc50d8",
    "results": "0634fdb4362de65e",
-   "form": "adf3d56e6e75278b",
+   "form": "577156ea5e85ca97",
    "resultsPage": "0c3b3deb8959f0b0",
-   "pdf": "a6501cedb7c2ecb4",
+   "pdf": "24f69fde4aadc8ad",
    "line Line A · elevation": "a683d9b2cde8b80f",
-   "line Line A · elevation + results": "5d966313b271db2f",
-   "line Line A · PDF forces": "9ccd26b176885c3b",
-   "line Line A · PDF hardware": "f9ef50c58410edec"
+   "line Line A · elevation + results": "5d5c7bd2da5ab3c3",
+   "line Line A · PDF forces": "8067f0493558be5d",
+   "line Line A · PDF hardware": "9691a12b1d7977e2"
   }
  },
  "cases/V11-beam-point-support.json": {
   "parts": {
    "definition": "8f0b2f32df5b9c1d",
    "results": "34aaeadeb89334b5",
-   "form": "adf3d56e6e75278b",
+   "form": "577156ea5e85ca97",
    "resultsPage": "0c3b3deb8959f0b0",
-   "pdf": "e56d1150e432ee9a",
+   "pdf": "20b26fc4c0e7dd25",
    "line Line A · elevation": "9f41281c48b8e01d",
-   "line Line A · elevation + results": "775997cfd51bb16f",
-   "line Line A · PDF forces": "c8f30975b1bc8c67",
-   "line Line A · PDF hardware": "1b58d343420ba817"
+   "line Line A · elevation + results": "9bd9af0d587cdd61",
+   "line Line A · PDF forces": "d989598bb9602cd1",
+   "line Line A · PDF hardware": "492a4d44103057ce"
   }
  },
  "cases/V12-unsupported-gravity.json": {
   "parts": {
    "definition": "5c777f928bc90721",
    "results": "483978657cc876c0",
-   "form": "898a6b6fb28943de",
+   "form": "6192ea5108f2ebc5",
    "resultsPage": "5a51d948f522be02",
    "pdf": "f2ece02dfbab8fbb",
    "line Line A · elevation": "5652cf1beaf8b767",
@@ -421,7 +421,7 @@
   "parts": {
    "definition": "cd287c701f9ba9e1",
    "results": "7d21c0261066932f",
-   "form": "581ea1788d00c41e",
+   "form": "0bfa4cec9a73d34c",
    "resultsPage": "28dc19b660419fb2",
    "pdf": "8910436e5042efa6",
    "line Line A · elevation": "1ffa7191d1117144",
@@ -434,7 +434,7 @@
   "parts": {
    "definition": "347e701a7e99adf1",
    "results": "4df6d980c061b0ee",
-   "form": "d5850f16c0a38292",
+   "form": "3ff4bb8bb45e0234",
    "resultsPage": "5d4ffa70ed637010",
    "pdf": "22c9b5070952b1bc",
    "line Line A · elevation": "d8f688aa1b62cebd",
@@ -447,7 +447,7 @@
   "parts": {
    "definition": "5a5691cee8a3f0b2",
    "results": "2cff3e91834af5b7",
-   "form": "d98736b564203e14",
+   "form": "c8a53987358fe0d3",
    "resultsPage": "6d4f9ac8e037d225",
    "pdf": "6db38ebcb35777b7",
    "line Line A · elevation": "7ba547f4a8b07d33",
@@ -460,7 +460,7 @@
   "parts": {
    "definition": "05db3416d356cbc4",
    "results": "f8aad0f8f6b05f9a",
-   "form": "b36a7047efb7b49c",
+   "form": "642ebbf09d3f9f88",
    "resultsPage": "adc713d90b73570e",
    "pdf": "b9a02d066c6c2a2c",
    "line Line A · elevation": "9090a727b8bd3fba",
@@ -477,7 +477,7 @@
   "parts": {
    "definition": "0c57ea2088444fd7",
    "results": "f0943ac0c1abd404",
-   "form": "da8dab8949d18668",
+   "form": "050f8bd6cff9e01c",
    "resultsPage": "138a70d4d3034a7f",
    "pdf": "fbd30e9d2af66a68",
    "line Line A · elevation": "3b981ac9badd80fb",
@@ -494,20 +494,20 @@
   "parts": {
    "definition": "7c4663f20bff3888",
    "results": "ee99aa9ceb0397bb",
-   "form": "0d47eea360d8baf8",
+   "form": "c40b85cd52895635",
    "resultsPage": "3f52a8b22bf51fee",
-   "pdf": "016137c827febb90",
+   "pdf": "46ca3ba370a4e966",
    "line Line A · elevation": "1d69b6caf0e83d36",
-   "line Line A · elevation + results": "46a8b592eadaa40a",
+   "line Line A · elevation + results": "7673eaaee014d8c6",
    "line Line A · PDF forces": "49aea31a2d120a78",
-   "line Line A · PDF hardware": "3ce65288abbbd8d2"
+   "line Line A · PDF hardware": "cb49a4bf7d7fe34c"
   }
  },
  "cases/V20-wswh-concrete-mixed.json": {
   "parts": {
    "definition": "d8ce4a53f12544b8",
    "results": "d970d2d11afa5f0c",
-   "form": "fcf84660611139d6",
+   "form": "41e1fdb8ac5dc1bc",
    "resultsPage": "4ee25286443cb321",
    "pdf": "e5ddc24738119fcb",
    "line Line A · elevation": "a8cb6c589b1acae8",
@@ -520,7 +520,7 @@
   "parts": {
    "definition": "caeb85cf68142e40",
    "results": "5efac4d66604c61b",
-   "form": "de2e46cc1ebb6e65",
+   "form": "87214830c3b43543",
    "resultsPage": "1eb6c30a031c5b4e",
    "pdf": "2c357d5ae4df00d6",
    "line Line A · elevation": "ba7c9cf249f35b79",
@@ -537,7 +537,7 @@
   "parts": {
    "definition": "8ce45877fbf0e9a5",
    "results": "c7f0bc69b85a62ba",
-   "form": "f1038c9fde2b2f21",
+   "form": "4d9a7ab800511c77",
    "resultsPage": "a696eacfab8b8847",
    "pdf": "835b0a335059c8fa",
    "line Line A · elevation": "a7db443ed165769f",
@@ -550,7 +550,7 @@
   "parts": {
    "definition": "4c0bf41c45f6ad1c",
    "results": "7e6e55aefed444e4",
-   "form": "21c55c365e3600fd",
+   "form": "3883b96963aeeb94",
    "resultsPage": "8b318d6065aa3b39",
    "pdf": "c0ed5dd3c27b0027",
    "line Line A · elevation": "c59109a099f27481",
@@ -563,7 +563,7 @@
   "parts": {
    "definition": "438806e23650b181",
    "results": "9881fa6fb3becf68",
-   "form": "0f775a6f7beea57b",
+   "form": "6615b7d04f965888",
    "resultsPage": "65410f247961e256",
    "pdf": "c2af5f6d5ed49a05",
    "line Line A · elevation": "8946ee3939963891",
@@ -584,7 +584,7 @@
   "parts": {
    "definition": "3aa7f771fc020528",
    "results": "4cd093f4fa1559f5",
-   "form": "91edbd1b730a32f3",
+   "form": "beb3d385eab53aa4",
    "resultsPage": "cf41dabf54b367e1",
    "pdf": "f81499f183f9d0f5",
    "line Line S · elevation": "97b52bcc1c21f9d8",
@@ -609,7 +609,7 @@
   "parts": {
    "definition": "50d203069c5e8819",
    "results": "f4c52d3a04384e0d",
-   "form": "07a5cb1c0ca67e25",
+   "form": "ec08e00d348b198b",
    "resultsPage": "20bf15ff05c1193f",
    "pdf": "4a358b942966197f",
    "line Line A · elevation": "bd3e1da094f42384",
@@ -642,7 +642,7 @@
   "parts": {
    "definition": "d0e9aace8ed418aa",
    "results": "ba41754093f7d0ce",
-   "form": "8d1f73b4c223a572",
+   "form": "8f968cc7ca87a49b",
    "resultsPage": "b010c88066b9d256",
    "pdf": "d4929e3de0493836",
    "line Line A · elevation": "5f8a90fd53d758a8",

@@ -3,6 +3,7 @@ import {
   resetIds, resetWallNum, resetElementNums, defaultInputs,
   newLevel, newWallDLType, newLine, newWallId, nextWallMark,
   wallOpeningDefaults, wallSystemDefaults, deflectionDefaults, projectV7Defaults, projectV8Defaults, projectV9Defaults, projectV12Defaults, newOpeningId,
+  lineLevels, lineHeightOverride,
 } from './shearWallTypes.js';
 import { calcAll, CALC_VERSION, DISTRIBUTION_METHODS, lineDistribution, lineDriftMode, DEFAULT_OMEGA0, omega0Of, windLimitDen, transferOn, endsAtFloorIds } from './shearWallCalc.js';
 import { renderElevation, renderElevationForPdf, pdfElevationAspect, planPdfElevation, pdfElevationPartSize, setElevationPlan, setElevationTransfer } from './shearWallElevation.js';
@@ -22,6 +23,7 @@ const famTitle = (fams) => 'Strong-Wall ' + (fams.length ? fams.join(' / ') : 'W
 import { assemblyLoads, assemblyPsf, assemblyDead } from './shearWallGravity.js';
 import { comboDefs, loadCaseRows, lcRef } from './shearWallCombos.js';
 import { rich } from '../richText.js';
+import { byName, compareNames } from '../naturalSort.js';
 import { evaluateCase, fmtValue } from './shearWallVerify.js';
 import { wallDefinitionRows, capacityRows, nailingTraceRows, cornerOverturningRows, loadCaseEnds, superpositionRows, SUPERPOSITION_HEADERS, hardwareTraceRows, caseKeysOf,
   resistingMomentRows, beamLeverTable, deflectionSubstitutionRows, aboveSourceRefs } from './shearWallCalcSheet.js';
@@ -222,6 +224,8 @@ export const shearWallDesign = {
     let elevationHandle = null;
     let refreshSharedNote = null; // §4: the shared-line note of the open line tab
     const hardwareView = { species: null, wswhLoad: 'S' }; // Hardware tab toggles (not saved)
+    let setupDirTab = null; // Setup → Lateral Loading: the direction tab shown (user 2026-12-15; not saved)
+    const elevationView = {}; // elevation view kept across line changes: zoom, preview on, Forces / Hardware, combination (not saved)
 
     function notifyChange() {
       if (lockGuard()) return; // locked: the engineer decides first (unlock and keep, or undo)
@@ -593,7 +597,7 @@ export const shearWallDesign = {
       box.appendChild(el('div', { className: 'section-header' }, 'Gravity Loads (D / L / Lr)'));
       const row = el('div', { style: { display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end' } });
       const flItems = (projectItems || []).filter(it => it.type === 'flat_load_calculator' && !it.archived);
-      const flSel = el('select', { className: 'form-select', style: { maxWidth: '260px' }, onChange(e) {
+      const flSel = el('select', { className: 'form-select', style: { maxWidth: '480px' }, onChange(e) {
         if (e.target.value) inputs.refs.flatLoadSource = e.target.value; else delete inputs.refs.flatLoadSource;
         notifyChange(); renderAll();
       } });
@@ -652,7 +656,7 @@ export const shearWallDesign = {
       row.appendChild(field('Sheathing (Ga)', select('sheathing', SHEATHING_TYPES.map(t => [t.id, t.label]), '110px')));
 
       const bsItems = (projectItems || []).filter(it => it.type === 'seismic_base_shear' && !it.archived);
-      const linkSel = el('select', { className: 'form-select', style: { maxWidth: '260px' }, onChange(e) {
+      const linkSel = el('select', { className: 'form-select', style: { maxWidth: '480px' }, onChange(e) {
         if (e.target.value) {
           inputs.refs.baseShearSource = e.target.value;
           const linked = bsItems.find(it => it.id === e.target.value);
@@ -841,8 +845,15 @@ export const shearWallDesign = {
       hdr.appendChild(el('th', { className: 'row-actions' }, ''));
       tbl.appendChild(hdr);
 
-      for (const dir of inputs.directions) {
-        for (const line of dir.lines) {
+      // one tab per direction (user 2026-12-15): N-S / E-W, each with its lines in natural order of their names
+      if (!inputs.directions.some(d => d.id === setupDirTab)) setupDirTab = (inputs.directions[0] || {}).id || null;
+      const shownDirs = inputs.directions.filter(d => d.id === setupDirTab);
+      const dirTabs = el('div', { 'data-setupdirtabs': '1', style: { display: 'flex', gap: '2px', marginBottom: '0.5rem' } },
+        ...inputs.directions.map(d => el('button', { type: 'button', 'data-setupdir': d.id, className: 'btn btn-sm' + (d.id === setupDirTab ? ' btn-primary' : ''),
+          onClick() { setupDirTab = d.id; renderAll(); } }, (d.name || 'Direction') + ' (' + d.lines.length + ')')));
+
+      for (const dir of shownDirs) {
+        for (const line of [...dir.lines].sort(byName)) {
           if (!line.levelLoads) line.levelLoads = {};
           for (let li = 0; li < inputs.levels.length; li++) {
             const lvl = inputs.levels[li];
@@ -851,7 +862,8 @@ export const shearWallDesign = {
             const isFirstLvl = li === 0;
             const nameCell = isFirstLvl
               ? el('td', null, el('input', { type: 'text', value: line.name || '', placeholder: 'Line name', style: { width: '100px', fontWeight: '500' },
-                  onInput(e) { line.name = e.target.value; notifyChange(); } }))
+                  onInput(e) { line.name = e.target.value; notifyChange(); },
+                  onChange() { renderAll(); } })) // re-sorted once the name is entered
               : el('td');
             const row = el('tr', null,
               el('td', { style: { color: isFirstLvl ? 'var(--ink)' : 'var(--ink-tertiary)', fontWeight: isFirstLvl ? '500' : 'normal' } }, isFirstLvl ? (dir.name || '?') : ''),
@@ -872,10 +884,11 @@ export const shearWallDesign = {
       }
 
       const wrapper = el('div');
+      wrapper.appendChild(dirTabs);
       wrapper.appendChild(el('div', { className: 'table-scroll' }, tbl));
 
       const addBtns = el('div', { style: { display: 'flex', gap: '0.5rem', marginTop: '0.5rem' } });
-      for (const dir of inputs.directions) {
+      for (const dir of shownDirs) {
         addBtns.appendChild(el('button', { className: 'btn btn-sm', type: 'button',
           onClick() { dir.lines.push(newLine('')); notifyChange(); renderAll(); } },
           '+ ' + (dir.name || 'Direction') + ' Line'));
@@ -918,7 +931,7 @@ export const shearWallDesign = {
       for (const line of dir.lines) {
         const isActive = activeDirLineTabs[lineTabKey] === line.id;
         lineBar.appendChild(el('button', {
-          className: 'btn btn-sm' + (isActive ? ' btn-primary' : ''), type: 'button',
+          className: 'btn btn-sm' + (isActive ? ' btn-primary' : ''), type: 'button', 'data-linetab': line.id,
           onClick() { activeDirLineTabs[lineTabKey] = line.id; renderAll(); },
         }, line.name || line.id));
       }
@@ -967,6 +980,54 @@ export const shearWallDesign = {
         + 'after saving, press "Update from linked items", then check every line of the group.');
     }
 
+    // Item 2 (user 2026-12-14): wall height of this line per story; blank = the story's floor-to-floor height (Setup)
+    // Item 2 (user 2026-12-14 / 12-15): wall height of this line per story. The box shows the height in use (the story's
+    // floor-to-floor height by default), so the arrows step from it; a value different from the story height is an
+    // override — ✎ beside it and a warning under the row. The elevation and preview follow without a page redraw.
+    let lineElevLevels = null; // the open line's elevation levels (private array, refreshed on a height change)
+    function lineHeightRow(line, dir) {
+      const wrap = el('div', { 'data-lineheights': line.id, style: { marginBottom: '0.5rem' } });
+      const row = el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.85rem' } });
+      const warn = el('div', { 'data-lineheightwarn': line.id, style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', marginTop: '0.25rem' } });
+      row.appendChild(el('span', { className: 'form-label', style: { marginBottom: 0 },
+        title: 'Height of the walls of this line at each story: overturning, h/b, deflection, story drift, wall weight, post length and the elevation. Default = the story floor-to-floor height (Setup).' }, 'Wall height (ft):'));
+      const pens = {};
+      const fillWarn = () => {
+        const own = inputs.levels.filter(l => lineHeightOverride(line, l.id) != null);
+        for (const l of inputs.levels) pens[l.id].hidden = lineHeightOverride(line, l.id) == null;
+        warn.hidden = !own.length;
+        warn.textContent = own.length ? 'ⓘ Wall height set for this line: ' + own.map(l => (l.name || '?') + ' ' + lineHeightOverride(line, l.id) + ' ft (story ' + (numOrBlank(l.floorToFloor) || '—') + ' ft)').join(', ')
+          + '. The results of this line use it.' : '';
+      };
+      for (const lvl of inputs.levels) {
+        pens[lvl.id] = el('span', { 'data-lineheightpen': lvl.id, title: 'Changed on this line (story ' + (numOrBlank(lvl.floorToFloor) || '—') + ' ft)', style: { color: 'var(--accent)' } }, '✎');
+        const shown = lineHeightOverride(line, lvl.id) ?? numOrBlank(lvl.floorToFloor);
+        row.appendChild(el('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.25rem' } }, (lvl.name || '?') + ' ',
+          el('input', { className: 'form-input mono', type: 'number', step: '0.5', min: '0', 'data-lineheight': lvl.id, value: shown ?? '',
+            title: 'Story height ' + (numOrBlank(lvl.floorToFloor) || '—') + ' ft', style: { width: '70px' },
+            onChange(e) {
+              const v = parseFloat(e.target.value), story = parseFloat(lvl.floorToFloor);
+              if (!line.wallHeights) line.wallHeights = {};
+              if (!(v > 0) || (Number.isFinite(story) && Math.abs(v - story) < 1e-9)) {
+                delete line.wallHeights[lvl.id];
+                if (!(v > 0)) e.target.value = numOrBlank(lvl.floorToFloor) ?? '';
+              } else line.wallHeights[lvl.id] = String(v);
+              if (!Object.keys(line.wallHeights).length) delete line.wallHeights;
+              fillWarn();
+              notifyChange();
+              if (lineElevLevels && elevationHandle) {
+                lineElevLevels.splice(0, lineElevLevels.length, ...lineLevels(inputs.levels, line));
+                elevationHandle.drawSVG();
+                if (elevationHandle.hasResults) previewTC(line, dir);
+              }
+            } }), pens[lvl.id]));
+      }
+      wrap.appendChild(row);
+      wrap.appendChild(warn);
+      fillWarn();
+      return wrap;
+    }
+
     function renderLineContent(line, dir) {
       const panel = el('div', { style: { border: '1px solid var(--border-light)', borderRadius: '6px', padding: '0.75rem' } });
       // the note follows every edit (the elevation editor changes walls without a full redraw)
@@ -979,7 +1040,12 @@ export const shearWallDesign = {
       const hdr = el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' } });
       hdr.appendChild(el('label', { className: 'form-label', style: { marginBottom: 0 } }, 'Line Name:'));
       hdr.appendChild(el('input', { className: 'form-input', type: 'text', value: line.name || '', placeholder: 'Line name', style: { width: '120px', fontWeight: '600' },
-        onInput(e) { line.name = e.target.value; notifyChange(); } }));
+        onInput(e) {
+          line.name = e.target.value; notifyChange();
+          // the line's tab and the results title follow the name as it is typed (user 2026-12-15)
+          for (const b of container.querySelectorAll('[data-linetab="' + line.id + '"]')) b.textContent = line.name || line.id;
+          for (const t of container.querySelectorAll('[data-lineresultstitle="' + line.id + '"]')) t.textContent = 'Line Results — ' + (dir.name || '') + ' / ' + (line.name || '');
+        } }));
       hdr.appendChild(el('label', { className: 'form-label', style: { marginBottom: 0 } }, 'Length (ft):'));
       // grid link (adopted): the length comes from the plan — start to the end of the longest diaphragm stretch on the line
       const planLen = planLinkOn(inputs) ? planLineLength(inputs, line) : null;
@@ -994,7 +1060,7 @@ export const shearWallDesign = {
         hdr.appendChild(el('label', { className: 'form-label', style: { marginBottom: 0 }, title: 'Plan coordinate of position 0 of this line (' + axisTxt + '). Walls, posts, beams and loads keep their place on the plan when it changes.' }, 'Starts at ' + axisTxt + ':'));
         hdr.appendChild(el('input', { className: 'form-input mono', type: 'number', step: 'any', 'data-linestart': line.id, value: line.planOrigin ?? '', style: { width: '70px' },
           onChange(e) { setStart(e.target.value); } }));
-        const crossAll = L ? inputs.planLink.grids.filter(g => g.axis === (L.axis === 'x' ? 'y' : 'x') && !g.ref) : [];
+        const crossAll = L ? inputs.planLink.grids.filter(g => g.axis === (L.axis === 'x' ? 'y' : 'x') && !g.ref).sort(byName) : [];
         if (crossAll.length) hdr.appendChild(el('select', { className: 'form-select', style: { width: 'auto', fontSize: '0.8rem' }, title: 'Start the line at a grid',
           onChange(e) { if (e.target.value !== '') setStart(e.target.value); } },
           el('option', { value: '' }, 'at grid…'), ...crossAll.map(g => el('option', { value: String(g.at) }, g.name + ' (' + g.at + ')'))));
@@ -1042,7 +1108,7 @@ export const shearWallDesign = {
         } }, 'Preview T/C');
       hdr.appendChild(previewBtn);
 
-      const copyFromSel = el('select', { className: 'form-select', style: { width: '100px', fontSize: '0.8rem' } });
+      const copyFromSel = el('select', { className: 'form-select', style: { width: 'auto', minWidth: '110px', fontSize: '0.8rem' } });
       copyFromSel.appendChild(el('option', { value: '' }, 'Copy from…'));
       inputs.levels.forEach(lvl => {
         const wallCount = (line.walls || []).filter(w => w.levelId === lvl.id).length;
@@ -1081,13 +1147,15 @@ export const shearWallDesign = {
       hdr.appendChild(el('button', { className: 'btn btn-sm btn-danger', type: 'button', style: { marginLeft: 'auto' },
         onClick() { const idx = dir.lines.indexOf(line); if (idx >= 0) dir.lines.splice(idx, 1); notifyChange(); renderAll(); } }, 'Remove Line'));
       panel.appendChild(hdr);
+      panel.appendChild(lineHeightRow(line, dir));
 
       const elevContainer = el('div');
       panel.appendChild(elevContainer);
       if (elevationHandle) { elevationHandle.destroy(); elevationHandle = null; }
       setElevationPlan(line, planViewOf(inputs, line)); // grid link layer (null = none)
       setElevationTransfer(line, transferOn(inputs) ? () => endsAtFloorIds(inputs, line, inputs.levels) : null); // walls that end at the floor (linked items)
-      elevationHandle = renderElevation(elevContainer, line, inputs.levels, inputs.wallDLTypes, {
+      lineElevLevels = [...lineLevels(inputs.levels, line)]; // private copy: a height change refreshes it in place
+      elevationHandle = renderElevation(elevContainer, line, lineElevLevels, inputs.wallDLTypes, {
         // transfer to the diaphragm below (step 4): null for unlinked items, bottom-story walls
         transferInfo(w) {
           if (!transferOn(inputs)) return null;
@@ -1098,6 +1166,7 @@ export const shearWallDesign = {
         },
 
         onWallChange() {}, onGravityChange() {},
+        viewState: elevationView,
         lockInfo: () => lockInfoFor(line),
         flatLoadAssemblies: () => flatLoadAssemblies(),
         designContext: () => ({ wallThickness: inputs.wallThickness, wood: woodBasis(inputs), loadType: inputs.loadType,
@@ -1109,12 +1178,15 @@ export const shearWallDesign = {
         },
       });
 
+      // Item 7 (user 2026-12-14): the T/C preview stays on when the line (or any tab) changes
+      if (elevationView.preview) { previewTC(line, dir); if (elevationHandle && elevationHandle.hasResults) previewBtn.textContent = 'Clear Preview'; }
+
       // This line's results (all reports for the line), recalculated from the current definition
       const resultsBox = el('div', { style: { marginTop: '1rem', borderTop: '2px solid var(--border)', paddingTop: '0.75rem' } });
       panel.appendChild(resultsBox);
       refreshLineResults = () => {
         clearEl(resultsBox);
-        resultsBox.appendChild(el('div', { className: 'section-header', style: { marginTop: 0 } }, 'Line Results — ' + (dir.name || '') + ' / ' + (line.name || '')));
+        resultsBox.appendChild(el('div', { className: 'section-header', 'data-lineresultstitle': line.id, style: { marginTop: 0 } }, 'Line Results — ' + (dir.name || '') + ' / ' + (line.name || '')));
         let out;
         try { out = calcAll(inputs); } catch (e) {
           console.error('Line results failed:', e);
@@ -1266,6 +1338,10 @@ export const shearWallDesign = {
       const dwF = (ln.depthWarnings || []).filter(d => !d.ground), dwG = (ln.depthWarnings || []).filter(d => d.ground);
       if (dwF.length) sections.push({ title: T('Floor plate depth not entered'), rows: dwF.map(dw => [dw.levelName || '—', { t: '⚠ ' + dw.message, color: DC_RGB.warn }]) });
       if (dwG.length) sections.push({ title: T('Ground depth note'), rows: dwG.map(dw => [dw.levelName || '—', 'ⓘ ' + dw.message]) });
+      // item 2: a wall height set on this line (user 2026-12-15: an information note, not a warning)
+      const hOwn = (inputs.levels || []).filter(l => lineHeightOverride(inLine, l.id) != null);
+      if (hOwn.length) sections.push({ title: T('Wall height set for this line'), rows: hOwn.map(l => [l.name || '—',
+        'ⓘ ' + lineHeightOverride(inLine, l.id) + ' ft (story height ' + (parseFloat(l.floorToFloor) || 0) + ' ft) — used for the results of this line']) });
       // line and wall definitions (user review 2026-10-01: the inputs of the line were not shown anywhere)
       sections.push({ title: T('Line definition'), rows: lineDefinitionRows(inputs, dir, inLine) });
       const wdef = wallDefinitionTableRows(inputs, inLine);
@@ -1344,7 +1420,7 @@ export const shearWallDesign = {
         sections.push({ title: T('Wall ends that land on a wall, post or beam'), table: { headers: WALL_END_HEADERS, rows: wallEndRows(ln), colWidths: [0.1, 0.14, 0.08, 0.12, 0.12, 0.3] } });
       }
       if (ln.beamTransfers && ln.beamTransfers.length) {
-        sections.push({ title: T('Transfer beams'), table: { headers: BEAM_HEADERS, rows: beamSupportRows(ln), colWidths: [0.07, 0.08, 0.06, 0.08, 0.07, 0.08, 0.08, 0.14, 0.2] } });
+        sections.push({ title: T('Transfer beams — beam design deferred (reactions only; size the beam separately)'), table: { headers: BEAM_HEADERS, rows: beamSupportRows(ln), colWidths: [0.07, 0.08, 0.06, 0.08, 0.07, 0.08, 0.08, 0.14, 0.2] } });
         const bl = beamLoadRows(ln);
         if (bl.length) sections.push({ title: T('Loads on transfer beams'), table: { headers: BEAM_LOAD_HEADERS, rows: bl, colWidths: [0.08, 0.08, 0.5, 0.18, 0.16] } });
       }
@@ -1370,18 +1446,19 @@ function subMarkup(c) {
 const PDF_LANDSCAPE_W = 792 - 2 * 54;            // letter landscape content width (pt), as in pdf.js
 const PDF_LANDSCAPE_IMG_H = 612 - 2 * 54 - 80;    // tallest image pdf.js places without reducing it
 function elevationSections(inputs, line, ln, mode, title) {
+  const levels = lineLevels(inputs.levels || [], line); // the line's own wall heights (item 2)
   setElevationPlan(line, planViewOf(inputs, line)); // grid link layer (null = none)
   setElevationTransfer(line, transferOn(inputs) ? () => endsAtFloorIds(inputs, line, inputs.levels || []) : null);
   const plan = planPdfElevation(line, PDF_LANDSCAPE_W);
   const n = plan.parts.length;
   return plan.parts.map((part, i) => {
     const view = { pxPerFt: plan.pxPerFt, x0: part.x0, x1: part.x1 };
-    const size = pdfElevationPartSize(line, inputs.levels, ln, mode, view);
+    const size = pdfElevationPartSize(line, levels, ln, mode, view);
     const reduced = size.h > PDF_LANDSCAPE_IMG_H;
     const tail = ' — horizontal scale ' + plan.scaleLabel + (reduced ? ' (reduced to fit the page height)' : '')
       + (n > 1 ? ' — part ' + (i + 1) + ' of ' + n + ' (' + trimNum(part.x0) + '–' + trimNum(part.x1) + ' ft)' + (part.throughElement ? ', cut through an element (no gap)' : '') : '');
     return { title: title + tail, landscape: true, pageBreakBefore: i === 0, elevation: {
-      renderFn: () => renderElevationForPdf(line, inputs.levels, inputs.wallDLTypes || [], ln, 0, mode, view),
+      renderFn: () => renderElevationForPdf(line, levels, inputs.wallDLTypes || [], ln, 0, mode, view),
       width: size.w, height: size.h } };
   });
 }
@@ -1399,12 +1476,15 @@ function lineDefinitionRows(inputs, dir, line) {
     ['Wall framing', (line.wallThickness || inputs.wallThickness || '4') + '"' + (line.wallThickness ? ' (line setting)' : ' (project default)')],
     ['Distribution', ((DISTRIBUTION_METHODS.find(m => m.id === dist) || {}).label || dist) + (line.distribution ? ' (line setting)' : ' (project default)')],
     ['Drift check', (drift === 'bypass' ? 'bypassed — report only' : 'on') + (line.driftBypass ? ' (line setting)' : ' (project default)')],
+    // item 2: only when the line has its own wall height (other lines: rows as before)
+    ...(inputs.levels || []).filter(l => lineHeightOverride(line, l.id) != null).map(l =>
+      ['Wall height — ' + (l.name || '?'), lineHeightOverride(line, l.id) + ' ft (line setting; story ' + (parseFloat(l.floorToFloor) || 0) + ' ft)']),
   ];
 }
 // Walls as entered (PDF line section)
 export const WALL_DEF_HEADERS = ['Mark', 'Level', 'Type', 'x (ft)', 'L (ft)', 'h (ft)', 'h/b', 'Wall DL', 'Openings / manual overrides'];
 function wallDefinitionTableRows(inputs, line) {
-  const lvlOf = (id) => (inputs.levels || []).find(l => l.id === id) || {};
+  const lvlOf = (id) => lineLevels(inputs.levels || [], line).find(l => l.id === id) || {};
   const dlOf = (id) => (inputs.wallDLTypes || []).find(t => t.id === id);
   return (line.walls || []).map(w => {
     const lv = lvlOf(w.levelId), h = parseFloat(lv.floorToFloor) || 0, L = parseFloat(w.length) || 0;
@@ -1883,7 +1963,7 @@ function lineTabPostsBeams(ln) {
     box.appendChild(nbox);
   }
   if (ln.beamTransfers && ln.beamTransfers.length) {
-    const det = el('details', { style: { marginTop: '0.5rem' } }, el('summary', { style: { cursor: 'pointer', fontSize: '0.85rem' } }, 'Transfer beams — loads, reactions and lever tables'));
+    const det = el('details', { style: { marginTop: '0.5rem' } }, el('summary', { style: { cursor: 'pointer', fontSize: '0.85rem' } }, 'Transfer beams — loads, reactions and lever tables (beam design deferred)'));
     det.appendChild(simpleTable(BEAM_HEADERS, beamSupportRows(ln), [2, 3, 5, 6]));
     const bl = beamLoadRows(ln);
     if (bl.length) {

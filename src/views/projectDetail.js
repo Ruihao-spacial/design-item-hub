@@ -1,7 +1,8 @@
 import { el, clearEl, formatDate, showToast } from '../utils.js';
-import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems, cloneProject, duplicateItem } from '../db.js';
+import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems, cloneProject, duplicateItem, setItemOrder } from '../db.js';
+import { moveItem } from '../itemOrder.js';
 import { DESIGN_ITEM_MODULES, getModule } from '../modules/registry.js';
-import { exportItemPdf } from '../pdf.js';
+import { exportItemPdf, exportProjectPdf } from '../pdf.js';
 import { linkChanges, linkProblems, currentOutputs, withResultsCache } from '../results.js';
 import { daProblemRows } from '../modules/shearWallDaStatus.js';
 
@@ -64,7 +65,9 @@ export async function renderProjectDetail(container, state, handlers) {
 
   container.appendChild(el('div', { className: 'section-header' },
     el('h3', null, 'Calculations (' + activeItems.length + ')'),
-    el('button', { className: 'btn btn-primary btn-sm', onClick() { showAddCalcModal(onAddItem); } }, '+ Add Calculation'),
+    el('div', { style: { display: 'flex', gap: '0.5rem' } },
+      activeItems.length ? el('button', { className: 'btn btn-sm', 'data-printproject': '1', title: 'One PDF of the calculations you tick, in this order', onClick() { showPrintProjectModal(p, activeItems, items); } }, 'Print Project…') : null,
+      el('button', { className: 'btn btn-primary btn-sm', onClick() { showAddCalcModal(onAddItem); } }, '+ Add Calculation')),
   ));
 
   if (activeItems.length === 0) {
@@ -73,7 +76,26 @@ export async function renderProjectDetail(container, state, handlers) {
     ));
   } else {
     const panel = el('div', { className: 'panel' });
-    withResultsCache(() => activeItems.forEach((item) => {
+    // drag to reorder (user 2026-12-14, item 5): grab ⋮⋮ and drop on another row (upper half = before it, lower half =
+    // after it). Saving or recalculating never moves a calculation.
+    let dragId = null;
+    const clearMarks = () => panel.querySelectorAll('.item-row').forEach(r => { r.style.boxShadow = ''; });
+    const dropAt = (row, e) => { const r = row.getBoundingClientRect(); return e.clientY > r.top + r.height / 2 ? 'after' : 'before'; };
+    async function reorder(targetId, where) {
+      const ids = activeItems.map(it => it.id);
+      const rest = ids.filter(id => id !== dragId), k = rest.indexOf(targetId);
+      if (k < 0) return;
+      const next = moveItem(ids, dragId, where === 'after' ? (rest[k + 1] ?? null) : targetId);
+      if (next.every((id, j) => id === ids[j])) return; // dropped where it was
+      try {
+        await setItemOrder(p.projectNumber, next);
+        await renderProjectDetail(container, state, handlers);
+      } catch (error) {
+        console.error('Failed to reorder calculations:', error);
+        showToast('The order could not be saved: ' + (error.message || 'unknown error'), 'error');
+      }
+    }
+    withResultsCache(() => activeItems.forEach((item, rowIndex) => {
       const mod = getModule(item.type);
       const isStale = mod && item.calcVersion !== mod.calcVersion;
       // DA line loads are reported by linkProblems (red badge, user 2026-12-10); other upstream changes stay yellow
@@ -92,7 +114,16 @@ export async function renderProjectDetail(container, state, handlers) {
       const lockBadge = lock ? el('span', { className: 'badge ' + (lock.fail ? 'badge-fail' : 'badge-pass'), 'data-lockbadge': lock.fail ? 'broken' : 'locked', title: lock.tip }, lock.text) : null;
       const changesTip = changes.slice(0, 4).map(c => c.source + ': ' + c.label + (c.missing ? '' : ' ' + c.from + ' → ' + c.to)).join('\n')
         + (changes.length > 4 ? '\n+' + (changes.length - 4) + ' more' : '') + '\nOpen the item and click "Update from linked items".';
-      panel.appendChild(el('div', { className: 'item-row' },
+      const handle = el('span', { className: 'item-drag', draggable: 'true', 'data-draghandle': item.id, title: 'Drag to reorder', 'aria-label': 'Drag to reorder',
+        style: { cursor: 'grab', padding: '0 0.4rem', color: 'var(--ink-tertiary)', userSelect: 'none', alignSelf: 'center', fontSize: '1rem' },
+        onDragstart(e) { dragId = item.id; try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', item.id); } catch { /* stand-in DOM */ } },
+        onDragend() { dragId = null; clearMarks(); } }, '⋮⋮');
+      panel.appendChild(el('div', { className: 'item-row item-row-ordered', 'data-itemid': item.id,
+        onDragover(e) { if (!dragId || dragId === item.id) return; e.preventDefault(); clearMarks(); e.currentTarget.style.boxShadow = dropAt(e.currentTarget, e) === 'after' ? 'inset 0 -3px 0 var(--accent)' : 'inset 0 3px 0 var(--accent)'; },
+        onDragleave(e) { e.currentTarget.style.boxShadow = ''; },
+        onDrop(e) { if (!dragId || dragId === item.id) return; e.preventDefault(); const where = dropAt(e.currentTarget, e); clearMarks(); reorder(item.id, where); } },
+        // row number (user 2026-12-15): easier to locate a calculation (same numbers as Print Project)
+        el('span', { className: 'item-rownum mono', 'data-rownum': String(rowIndex + 1), style: { minWidth: '2rem', alignSelf: 'center', color: 'var(--ink-tertiary)', fontSize: '0.85rem', textAlign: 'right', paddingRight: '0.5rem' } }, String(rowIndex + 1)),
         el('button', { className: 'item-info item-open-button', type: 'button', 'aria-label': 'Open calculation ' + (item.customName || item.label || (mod ? mod.label : item.type)), onClick() { onOpenItem(item); } },
           el('div', { className: 'item-title' },
             item.customName || item.label || (mod ? mod.label : item.type),
@@ -137,6 +168,7 @@ export async function renderProjectDetail(container, state, handlers) {
               }
             } }, 'Archive'),
         ),
+        handle, // grab bar at the right end of the row, always shown (user 2026-12-15)
       ));
     }));
     container.appendChild(panel);
@@ -246,6 +278,50 @@ function showCloneProjectModal(p, itemCount, onCloned) {
   document.body.appendChild(backdrop);
   document.addEventListener('keydown', onEscape);
   numInput.focus();
+}
+
+// Project print (user 2026-12-14, item 6): tick the calculations to print; one PDF in the page order with a cover sheet
+export function showPrintProjectModal(p, activeItems, items) {
+  const previouslyFocused = document.activeElement;
+  const close = () => { document.removeEventListener('keydown', onEscape); backdrop.remove(); previouslyFocused?.focus?.(); };
+  const onEscape = (e) => { if (e.key === 'Escape') close(); };
+  const backdrop = el('div', { className: 'modal-backdrop', onClick(e) { if (e.target === backdrop) close(); } });
+  const ticks = new Map(activeItems.map(it => [it.id, true]));
+  const body = el('div', { className: 'modal-body', 'data-printlist': '1' });
+  const count = el('span', { style: { fontSize: '0.85rem', color: 'var(--ink-secondary)' } });
+  const printBtn = el('button', { className: 'btn btn-primary btn-sm', type: 'button', 'data-printgo': '1', async onClick() {
+    const chosen = activeItems.filter(it => ticks.get(it.id)).map(it => ({ item: it, mod: getModule(it.type) })).filter(e => e.mod);
+    if (!chosen.length) return;
+    printBtn.disabled = true; printBtn.textContent = 'Printing…';
+    try { await exportProjectPdf(p, chosen, { items }); close(); }
+    catch (error) { console.error('Project print failed:', error); showToast('The project PDF could not be made.', 'error'); printBtn.disabled = false; printBtn.textContent = 'Print'; }
+  } }, 'Print');
+  const refreshCount = () => { const n = [...ticks.values()].filter(Boolean).length; count.textContent = n + ' of ' + activeItems.length + ' ticked'; printBtn.disabled = !n; };
+  const boxes = [];
+  activeItems.forEach((it, i) => {
+    const mod = getModule(it.type);
+    const cb = el('input', { type: 'checkbox', checked: true, 'data-printitem': it.id, onChange(e) { ticks.set(it.id, e.target.checked); refreshCount(); } });
+    boxes.push(cb);
+    body.appendChild(el('label', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', padding: '0.3rem 0', cursor: 'pointer' } },
+      cb, el('span', { className: 'mono', style: { width: '1.5rem', color: 'var(--ink-tertiary)' } }, String(i + 1)),
+      el('span', null, it.customName || it.label || (mod ? mod.label : it.type)),
+      el('span', { className: 'badge badge-type' }, mod ? mod.label : it.type)));
+  });
+  const setAll = v => { boxes.forEach((b, i) => { b.checked = v; ticks.set(activeItems[i].id, v); }); refreshCount(); };
+  refreshCount();
+  backdrop.appendChild(el('div', { className: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'print-project-title' },
+    el('div', { className: 'modal-header' }, el('h3', { id: 'print-project-title' }, 'Print Project ' + (p.displayNumber || p.projectNumber)), el('button', { className: 'btn btn-ghost btn-sm', type: 'button', 'aria-label': 'Close print dialog', onClick: close }, '×')),
+    el('p', { style: { fontSize: '0.82rem', color: 'var(--ink-secondary)', margin: '0 1rem' } },
+      'One PDF: a cover sheet with the contents, then each ticked calculation in the order of the project page, as its own Export PDF prints it (its Summary / Detailed choice; results recalculated now).'),
+    body,
+    el('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', padding: '0 1rem 1rem' } },
+      el('button', { className: 'btn btn-ghost btn-sm', type: 'button', onClick() { setAll(true); } }, 'All'),
+      el('button', { className: 'btn btn-ghost btn-sm', type: 'button', onClick() { setAll(false); } }, 'None'),
+      count, el('span', { style: { marginLeft: 'auto' } }), printBtn),
+  ));
+  document.body.appendChild(backdrop);
+  document.addEventListener('keydown', onEscape);
+  printBtn.focus();
 }
 
 function showAddCalcModal(onAddItem) {

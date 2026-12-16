@@ -122,6 +122,8 @@ export function normalizeInputs(inputs) {
     if (!Array.isArray(t.overhangs)) t.overhangs = typedOverhang(inputs, t);
     t.overhangs.forEach(o => isObj(o) && fill(o, { fromId: '', toId: '', at: '' }));
   });
+  // loads from an adjacent diaphragm (item 1, 2026-12-14): optional list; an item without one is left as stored
+  if (Array.isArray(inputs.adjacentLoads)) inputs.adjacentLoads.forEach((p, i) => isObj(p) && fill(p, { id: 'al-auto-' + i, mark: '', dir: '', kind: 'E', gridId: '', kips: '', fromId: '', toId: '', note: '' }));
   arr(inputs, 'loads').forEach((l, i) => {
     if (!isObj(l)) return;
     fill(l, { id: 'ld-auto-' + i, acts: '-y', mode: 'line', psf: '', edgeId: '', kind: '' });
