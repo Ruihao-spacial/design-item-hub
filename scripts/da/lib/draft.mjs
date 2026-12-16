@@ -233,7 +233,7 @@ const toXY = (dir, r) => dir === 'y' ? { x1: r.s0, x2: r.s1, y1: r.c0, y2: r.c1 
 const gridAt = (plan, axis, v) => plan.grids.find(g => g.axis === axis && Math.abs(g.at - v) < 1e-3) || null;
 
 // Chord-step TDs of one diaphragm (rects in the s/c frame). Returns [{ region (x1..y2), supports [id,id] }] + notes
-function chordStepTds(plan, dir, rs, notes, mark) {
+function chordStepTds(plan, dir, rs, notes, mark, endNotch = false) {
   const F = frameOf(dir);
   const S = uniq(rs.flatMap(r => [r.s0, r.s1]));
   const cols = [];
@@ -267,7 +267,90 @@ function chordStepTds(plan, dir, rs, notes, mark) {
       if (!out.some(t => ['x1', 'x2', 'y1', 'y2'].every(q => Math.abs(t.region[q] - r[q]) < EPS))) out.push({ region: r, supports: [g0.id, g1.id] });
     }
   }
+  // Opening inside the depth (book Ex 5.1, modelling guide "Openings"): the columns where the sheathing has a gap
+  // between unbroken outer edges; a TD on each side of the opening, full depth edge to edge, from the opening edge
+  // outward, length so the aspect is at most 4:1; supports = the two edge grids, load lines automatic (opening edges)
+  for (let k = 0; k < cols.length; k++) {
+    if (cols[k].ok) continue;
+    let k1 = k; while (k1 + 1 < cols.length && !cols[k1 + 1].ok && Math.abs(cols[k1 + 1].s0 - cols[k1].s1) < EPS) k1++;
+    const G = cols[k], sameEdges = c => Math.abs(c.c0 - G.c0) < EPS && Math.abs(c.c1 - G.c1) < EPS;
+    // … and, as a variant (endNotch), a gap at an end of the diaphragm = a notch in a support edge: one TD on its inner
+    // side, edge to edge, load lines = the notch sides (book Ex 8.4 TD2, supports 6 / 9, loads 7, 8)
+    const edgesOk = cols.slice(k, k1 + 1).every(sameEdges);
+    const sides = !edgesOk ? [] : k > 0 && k1 < cols.length - 1 ? [-1, 1] : !endNotch ? [] : k === 0 && k1 < cols.length - 1 ? [1] : k > 0 && k1 === cols.length - 1 ? [-1] : [];
+    for (const side of sides) {
+      const s0 = side < 0 ? G.s0 : cols[k1].s1;
+      const run = side < 0 ? cols.slice(0, k).reverse() : cols.slice(k1 + 1);
+      let lim = s0, prev = s0;
+      for (const c of run) { if (!c.ok || !sameEdges(c) || Math.abs((side < 0 ? c.s1 : c.s0) - prev) > EPS) break; lim = side < 0 ? c.s0 : c.s1; prev = lim; }
+      const depth = G.c1 - G.c0, need = depth / ASPECT * 1.001;
+      if (Math.abs(lim - s0) < need - EPS) { notes.push(`${mark}: opening at ${F.supAxis} = ${fmt(G.s0)}–${fmt(cols[k1].s1)} — no room for a TD within 4:1 beside it (needs ${fmt(need)} ft, ${fmt(Math.abs(lim - s0))} available)`); continue; }
+      const grids = plan.grids.filter(g => g.axis === F.supAxis && (side < 0 ? g.at <= s0 - need + EPS && g.at >= lim - EPS : g.at >= s0 + need - EPS && g.at <= lim + EPS)).map(g => g.at);
+      const end = grids.length ? (side < 0 ? Math.max(...grids) : Math.min(...grids)) : (side < 0 ? s0 - Math.ceil(need * 100) / 100 : s0 + Math.ceil(need * 100) / 100);
+      const g0 = gridAt(plan, F.crossAxis, G.c0), g1 = gridAt(plan, F.crossAxis, G.c1);
+      if (!g0 || !g1) { notes.push(`${mark}: opening at ${F.supAxis} = ${fmt(G.s0)} — no grid on the edge for the TD support`); continue; }
+      const r = toXY(dir, { s0: Math.min(s0, end), s1: Math.max(s0, end), c0: G.c0, c1: G.c1 });
+      if (!out.some(t => ['x1', 'x2', 'y1', 'y2'].every(q => Math.abs(t.region[q] - r[q]) < EPS))) out.push({ region: r, supports: [g0.id, g1.id] });
+    }
+    k = k1;
+  }
   return out;
+}
+
+// Notch at a support edge (rule 4 kind 2, book Ex 4.2): columns (c-intervals) of a diaphragm whose sheathing stops
+// short of a support line, at a grid, become their own diaphragm on that grid (a wall-less support: a strut); the rest
+// stays on the wall lines (one diaphragm per connected piece). A kind-2 TD on each side of the notch takes the strut:
+// full span between the two wall lines, from the notch edge outward, length so the aspect is at most 4:1 (snapped to
+// a grid), load lines automatic. Returns new dgs (the notch diaphragm carries the TDs) or null when no notch.
+function notchSplit(plan, dir, cells, dgs, notes) {
+  const F = frameOf(dir);
+  const at = id => plan.gridById.get(id).at;
+  let changed = false;
+  const out = [];
+  for (const d of dgs) {
+    const [a, b] = [...d.supports].sort((p, q) => at(p) - at(q)), sa = at(a), sb = at(b);
+    const col = new Map(); // j → { lo, hi }
+    for (const c of d.cells) { const [i, j] = c.split(',').map(Number); const e = col.get(j) || { lo: Infinity, hi: -Infinity }; e.lo = Math.min(e.lo, cells.S[i]); e.hi = Math.max(e.hi, cells.S[i + 1]); col.set(j, e); }
+    const js = [...col.keys()].sort((p, q) => p - q);
+    const runs = []; // { j0, j1, side, edge }
+    for (const j of js) {
+      const e = col.get(j), side = e.lo > sa + EPS ? 'lo' : e.hi < sb - EPS ? 'hi' : null;
+      if (!side) continue;
+      const edge = side === 'lo' ? e.lo : e.hi, last = runs[runs.length - 1];
+      if (last && last.j1 === j - 1 && last.side === side && Math.abs(last.edge - edge) < EPS) last.j1 = j; else runs.push({ j0: j, j1: j, side, edge });
+    }
+    const usable = runs.filter(r => gridAt(plan, F.supAxis, r.edge));
+    if (!usable.length || usable.reduce((t, r) => t + r.j1 - r.j0 + 1, 0) === js.length) { out.push(d); continue; } // no notch, or no column reaches the supports
+    const inNotch = new Set();
+    for (const r of usable) {
+      const g = gridAt(plan, F.supAxis, r.edge);
+      const cs = new Set([...d.cells].filter(c => { const j = +c.split(',')[1]; return j >= r.j0 && j <= r.j1; }));
+      cs.forEach(c => inNotch.add(c));
+      const span = sb - sa, need = span / ASPECT * 1.001, tds = [];
+      const full = j => { const e = col.get(j); return e && e.lo <= sa + EPS && e.hi >= sb - EPS; };
+      for (const side of [-1, 1]) {
+        const cEdge = side < 0 ? cells.C[r.j0] : cells.C[r.j1 + 1];
+        let j = side < 0 ? r.j0 - 1 : r.j1 + 1, lim = cEdge;
+        while (full(j)) { lim = side < 0 ? cells.C[j] : cells.C[j + 1]; j += side; }
+        if (Math.abs(lim - cEdge) < EPS) continue;
+        if (Math.abs(lim - cEdge) < need - EPS) { notes.push(`notch at ${F.crossAxis} = ${fmt(cells.C[r.j0])}–${fmt(cells.C[r.j1 + 1])}: no room for a strut TD within 4:1 beside it`); continue; }
+        const grids = plan.grids.filter(q => q.axis === F.crossAxis && (side < 0 ? q.at <= cEdge - need + EPS && q.at >= lim - EPS : q.at >= cEdge + need - EPS && q.at <= lim + EPS)).map(q => q.at);
+        const end = grids.length ? (side < 0 ? Math.max(...grids) : Math.min(...grids)) : (side < 0 ? cEdge - Math.ceil(need * 100) / 100 : cEdge + Math.ceil(need * 100) / 100);
+        tds.push({ region: toXY(dir, { s0: sa, s1: sb, c0: Math.min(cEdge, end), c1: Math.max(cEdge, end) }), supports: [a, b] });
+      }
+      out.push({ ...d, cells: cs, supports: r.side === 'lo' ? [g.id, b] : [a, g.id], notchTds: tds, overhang: 0 });
+    }
+    // the rest: one diaphragm per connected piece
+    const rest = new Set([...d.cells].filter(c => !inNotch.has(c)));
+    while (rest.size) {
+      const first = rest.values().next().value, piece = new Set([first]), stack = [first];
+      rest.delete(first);
+      while (stack.length) { const [i, j] = stack.pop().split(',').map(Number); for (const n of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { const k = n.join(','); if (rest.has(k)) { rest.delete(k); piece.add(k); stack.push(k); } } }
+      out.push({ ...d, cells: piece, notchTds: [] });
+    }
+    changed = true;
+  }
+  return changed ? out : null;
 }
 
 // Offset-line strut TDs (rule 4 kind 1, book Ex 3.3): for an offset line (one wall line name on several grids), the
@@ -337,7 +420,10 @@ function directionInputs(plan, dir, cells, dgs, mk, notes, markBase) {
       tds.push({ id: mk('td'), x1: fmt(t.region.x1), x2: fmt(t.region.x2), y1: fmt(t.region.y1), y2: fmt(t.region.y2), dir, mark: 'TD' + (++markBase.t),
         loads: [], engineer: { closureTol: '', regionClear: null, cantileverOk: null }, supports: t.supports, loadsMode: 'auto', overhangs: t.overhangs });
     }
-    for (const t of chordStepTds(plan, dir, rs, notes, mark))
+    for (const t of d.notchTds || [])
+      tds.push({ id: mk('td'), x1: fmt(t.region.x1), x2: fmt(t.region.x2), y1: fmt(t.region.y1), y2: fmt(t.region.y2), dir, mark: 'TD' + (++markBase.t),
+        loads: [], engineer: { closureTol: '', regionClear: null, cantileverOk: null }, supports: t.supports, loadsMode: 'auto', overhangs: [] });
+    for (const t of chordStepTds(plan, dir, rs, notes, mark, !!d.endNotch))
       tds.push({ id: mk('td'), x1: fmt(t.region.x1), x2: fmt(t.region.x2), y1: fmt(t.region.y1), y2: fmt(t.region.y2), dir, mark: 'TD' + (++markBase.t),
         loads: [], engineer: { closureTol: '', regionClear: null, cantileverOk: null }, supports: t.supports, loadsMode: 'auto', overhangs: [] });
   }
@@ -427,12 +513,19 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
     const bands = bandsOf(cells0, lines);
     const cands = [];
     const tried = new Set();
+    const baseV = [], extraV = [];
     for (const groups of groupChoices(plan, cells0, bands, lines, dir)) {
-      for (const dgs0 of bayChoices(plan, cells0, groups, lines, dir)) {
+      for (const v of bayChoices(plan, cells0, groups, lines, dir)) { baseV.push(v); const vs = [v]; const ns = notchSplit(plan, dir, cells0, v, []); if (ns) { vs.push(ns); extraV.push(ns); }
+        for (const x of vs) { const di0 = directionInputs(plan, dir, cells0, x, () => '', [], { d: 0, t: 0 }), di1 = directionInputs(plan, dir, cells0, x.map(d => ({ ...d, endNotch: true })), () => '', [], { d: 0, t: 0 }); if (di1.tds.length > di0.tds.length) extraV.push(x.map(d => ({ ...d, endNotch: true }))); } }
+    }
+    // the notch-split and end-notch variants are a fallback: tried only when no plain candidate closes (keeps every
+    // layout that closes today as it is)
+    for (const dgs0 of baseV.concat(null, extraV)) {
+      if (dgs0 === null) { if (cands.some(c => c.s.closes)) break; continue; }
         let dgs = dgs0, rounds = 0, last = null;
         const why = [];
         while (true) {
-          const key = dgs.map(d => d.supports.join('/') + ':' + [...d.cells].sort().join(';')).sort().join('|');
+          const key = dgs.map(d => d.supports.join('/') + (d.endNotch ? '!' : '') + ':' + [...d.cells].sort().join(';')).sort().join('|');
           if (tried.has(key)) break;
           tried.add(key);
           const dnotes = [];
@@ -456,7 +549,6 @@ export function draftLayout(daItem, items, { keepOther = false } = {}) {
           why.push(`split at line ${hint[1]} (closure-why: ${hint[1]} interior to a diaphragm)`);
           dgs = split; rounds++;
         }
-      }
     }
     cands.sort(better);
     result[dir] = cands;
