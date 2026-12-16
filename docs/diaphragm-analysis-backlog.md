@@ -3,7 +3,150 @@
 Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer Diaphragm 2026-10-29). Plan: `~/.claude/plans/read-the-md-files-composed-kite.md` (approved 2026-10-29).
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
-## Next session — start here (set 2026-11-10, end of session)
+## Next session — start here (set 2026-12-14, end of session)
+**State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits, all pushed; npm test green, book doc 649 /
+649 unchanged). Not deployed: production runs the old code until PR #11 is merged.
+**Done this round (details below, items 5 and 6):** TD pass-through warning (6a); V3 net chord force at a line shared by
+two diaphragms (26998 TD4 closes at any load); V4 a wall inside a TD counted once for `both` + automatic load line for it
+(26011-Main TD7 closes with every setting — checked read-only on production); V5 automatic load lines skip a wall behind
+another TD, a zero load line is left out only where the engine would refuse the TD; V6 a strut load integrated from a
+free end takes the reactions of TDs held on it (26998 TD5 / line 2 closes exactly). Also in PR #11: link once from SWD,
+"⚠ Does not close" sign, "use" k_D fix, support triangles along the support line.
+**Working rule (user 2026-12-11):** fix a DA result in method terms (section M/d, member disruptions, statics of the
+strut); never set a method value (P) from the member-run closure — the closure stays an independent check. Test each
+variant in a scratch copy first (book doc, every local DA item, production read-only when relevant) and show the
+comparison before building.
+**Open:** user merges PR #11; after deploy, 26011-Main 2nd Floor SWD will show "DA loads not updated" (V6, tens of lb on
+the E-W lines) → Update and save. Still on hold from before: real PDF export from 26998 (item 1), production ELF items
+after v2 (item 3), deferred list (item 4).
+
+## Earlier start-here (set 2026-11-10, end of session — history)
+**Update 2026-12-09 (user review of the open items below):** item 1 (real PDF export from 26998) — agreed; item 3
+(check production ELF items after v2) — agreed; item 4 (deferred list) — keep as is. New item 5 **on hold** (user):
+a load line with side `both` and a wall inside the TD ignores the wall, so the case fails with no warning (26011-Main
+Roof x, TD7 line 5 / SW-54; worked around by side −). Options when picked up: (a) a warning "set the side to − or +",
+(b) count the wall in a both-sides P (calc change, needs a hand check first). Source: Shared Drive
+`26011-Main DA-SWD load update 2026-11-30.md` §5.
+Item 5 **diagnosed 2026-12-11** (read-only on production 26011-Main, current code incl. V3, in-page; nothing written):
+Roof x, TD7 (x 70–87, y 57–85, supports 2 / 6), SW-54 on line 5 inside TD7 (strut line, offset wall line 5/6).
+| TD7 load line 5 | result | TD7 P |
+|---|---|---|
+| left (−) | closes (2: 10.40, 3: 13.98, 5: 1.84, 6: 24.15 k) | 1838 lb = ≈ 0 from outside + 1838 lb of SW-54 inside the TD |
+| right (+) | closes, same line forces | 1838 lb (same) |
+| **both** | FAILS (line 5 open by 1759 lb, line forces held) | **3518 lb** = (0 + 1759 of SW-54) − (0 − 1759 of SW-54): **the wall inside the TD is counted twice** |
+| automatic | FAILS — picks lines 3 and 1.7, not line 5 | — |
+Causes: (1) `deriveTd` strut `both`: each side's force (`crossForce`) already includes the wall part inside the TD, so
+P = N_high − N_low adds it once from each side. Method: the wall inside the TD is ONE disruption — count it once
+(P = outside force at the high edge − outside force at the low edge + the wall part inside, once). (2) automatic load
+lines (`detectTdLoads`) look only for walls OUTSIDE the TD; a wall standing inside the TD on a grid that runs like the
+supports is what disrupts that line and should make it a load line. Not built — awaits the user's go.
+**V4 checked 2026-12-11** (scratch copy; repo untouched): (1) `crossForce` also returns the wall part inside the TD
+(`wallIn`); a `both` strut line: P = force at the high edge − force at the low edge + that wall part once; (2)
+`detectTdLoads`: a grid parallel to the supports with a wall standing inside the TD (and no other reason) → a `both` load
+line. Results: book doc identical (649 values); all 24 local DA items identical; DA tests pass. **Production 26011-Main
+(read-only, in-page): TD7 with left / both / right / automatic all close, P = −1838 lb, same line forces (2: 10.40,
+3: 13.98, 5: 1.84, 6: 24.15 k); both 26011-Main DAs identical to today's code.**
+Separate, older issue found on the way (not in V4): automatic load lines take "a wall on line 3 outside the TD" for TD7
+where line 3 meets TD7's edge exactly at the end of TD8 (local 26998 rebuild, TD8 x 33–70) — that force belongs to TD8,
+TD7 finds "no member force at load line 3" and stops. On production (TD8 shortened to x 57) automatic closes.
+(Also with TD8 ending at x 57 in the rebuild, line 3 gets P = 0 for TD7 and the engine refuses a first load of 0 —
+same issue: the line-3 force belongs to TD8, the "wall outside the TD" rule should not give it to TD7.)
+**TD5 / line 2 (the 29 lb accepted 2026-11-10, rule G2) — V6 checked 2026-12-14** (scratch, repo untouched). Cause
+(method): TD5's load on strut line 2 is integrated along line 2 from the free end at x 109 to its edge at x 33, on the
+basic field only; TD6 (x 100–109) is held on line 2 on that stretch and puts its support reaction (28.9 lb) into the
+line — it was not counted, so line 2 ends open by exactly that reaction (−28.9 lb at 20 k, −70 at 48.4 k). G2 covers a
+reaction on a line that loads two or more TDs (closure split, Ex 8.1 line B); the single-TD case was left out citing
+Ex 8.1 line D — but there TD2's load on chord D comes from the section rule (M/H, beam statics), not from integrating
+along the line, so it is a different case. V6 (`runTds`): a strut load line whose P is integrated from a free end takes
+the support reactions of the other TDs held on that line along the integrated stretch (sign +: statics; − doubles the
+gap); lines loading two or more TDs stay with G2; chord / section-rule lines unchanged. Results: line 2 closes exactly
+(0.00 lb) at 20 / 48.4 k; book doc identical; only 26998 / 26993 x-E change — TD5 P −1339 → −1333 lb (saved state),
+line forces by ≤ 36 lb; DA tests pass except swdDaStatus, whose saved-26998 count of "not updated" loads goes 3 → 8
+(expected, the fixture's SWD loads are the old ones). Production note: 26011-Main (copied from 26998) would show "DA loads
+not updated" on its 2nd Floor E-W lines after deploy (tens of lb) until Update. **BUILT 2026-12-14** (user: "build
+v6"): `runTds` two passes, `cs.tdHeld` (its own wording in the TD's P: "the support reaction of TD6 on line 2"), not the
+closure solver's tdAdjust; "not updated" rows now show 3 decimals (a change of a few lb shows); tests daRound1210 (V6),
+swdDaStatus (8 rows).
+**Neighbouring-TD load line — V5 checked 2026-12-14** (scratch copy, repo untouched). Cause (method): the automatic
+rule "a wall on the line outside the TD" took SW-35 (line 3, x 15–23) for TD7 although TD8 lies on line 3 between the
+wall and TD7 and takes line 3 itself — the member is interrupted before TD7; TD7 then got P = 0 on line 3 and the engine
+refuses a direct run whose first load is 0 (HARD_STOP E_TD_GEOMETRY). V5: (F1) `detectTdLoads` — a wall outside the TD
+counts only if no other TD of the same direction lies on that grid between the wall and the edge; (F2) `runTds` — a
+load line with no disrupted force is left out (warning td-load-dropped) only where the engine would refuse the TD (a
+direct run with P1 = 0); superposed TDs keep their zero lines (26999 TD2 / user tests 11-04 c, d unchanged). Results:
+automatic TD7 → line 5 only, closes (TD8 to x 70 and to x 57); manual TD7 lines 3 + 5 → line 3 left out, closes; book
+doc identical; all 24 local DA items identical; DA tests pass. **BUILT 2026-12-14** (user: "build V5"); tests in
+daRound1210 (automatic TD7 → line 5 only and closes; hand-set lines 3 + 5 → line 3 left out).
+**V4 BUILT 2026-12-11** (user: "build V4"): tdMembers `crossForce` returns `wallIn`; tdDerive `deriveTd` strut `both`
+counts the wall inside the TD once; tdGeometry `detectTdLoads` makes a grid with a wall inside the TD a `both` load
+line. Repo = the V4 probe on all 24 local DA items (identical to before); book doc identical; test daRound1210 (item 5).
+
+New item 6 **open — why a bigger load makes a closed plan "not close"** (user 2026-12-10; diagnosis, no fix yet).
+Case: 26998 2nd Floor (fixture t98-2nd, also 26993 copy), only F_x changed. Load along y, member run on line 4 (x 66–112):
+| F_x (k) | 20 | 48.4 | 60 |
+|---|---|---|---|
+| open residual on line 4 (lb) | 17 | 42 | 52 |
+| largest force in that run (lb) | ~35 | 84 | 104 |
+| tolerance max(30 lb, 5 % of run max) | 30 | 30 | 30 |
+| result | closes | **FAILED** | **FAILED** |
+- The residual is a fixed share of the load (≈ 0.87 lb per kip of F_x, always half the run's largest force): the analysis
+  is linear, so it was never zero — at 20 k it passed only because of the 30 lb floor of the tolerance. It fails above
+  F_x ≈ 30 / 0.87 ≈ 35 k.
+- Where it comes from (traced 2026-12-10, piece by piece; the first guess — the approximate x2 edge value — was wrong):
+  line 4 (y = 72, chord, x 66–112) runs straight through TD4 (x 100–109). At 48.4 k: x 66–100 the basic field adds
+  0.98 plf → N = 33.2 lb at TD4's left edge; inside TD4 basic 0.98 + TD4's own field 4.67 plf → 84.0 lb; x 109–112 (the
+  outline step) takes 42.0 lb off → **42.0 lb left = TD4's P₁ (42.02 lb)**. Without TD4's own field the run closes by
+  itself (33.2 + 0.98 × 9 = 42.0 at x 109, the step takes 42.0). So TD4 transfers a force nobody needed to transfer.
+- Why the TD got that load: its load lines are automatic. The rule (tdGeometry `detectTdLoads`) finds grid 4 on the +
+  edge (outline / notch step at x 109) but not on the − edge: there line 4 is an interior line, sheathed both sides, so
+  no reason is found — yet it carries 33.2 lb in from x 66. One-sided P = the whole force arriving at the + edge.
+- Tried (probe, not built): TD4 load line set to **both** by hand → much worse (P₁ = −862 lb at 20 k, −1676 lb at
+  48.4 k, line 5 opens too). **TD4 deleted** → closes at 20 k and 48.4 k (line forces at 20 k identical to auto).
+- Why "both" fails (tdDerive `deriveTd` → `chordForce`): the chord force at a TD edge is taken from beam theory, the
+  section moment / depth of ONE diaphragm piece: high edge x 109 → −M/d = 1050 / 25 = 42 lb (true outline edge: right);
+  low edge x 100 → +M/d = 37794 / 22 = **1718 lb**, but line 4 there is an interior line — the chord of the piece below
+  AND of the piece above — and its real (net) force is the difference of the two, **33 lb** (the member run). So P =
+  42 − 1718 = −1676 instead of 42 − 42 ≈ 0.
+- `chordForce` (tdMembers.js) returns the FIRST diaphragm whose band edge lies on the line — the piece above on an
+  interior line is never added. But the net chord force alone is not P either (inside TD4 the basic field adds 8.8 lb).
+- **(b) rule checked 2026-12-10 (probe only, no code change):** P of a load line = the left-over of that line's member
+  run through the TD computed with every field except this TD's own (what the line cannot balance without the TD).
+  - 9 book examples (local DA-BOOK): **26 of 26 load lines** — |P today| = left-over without the TD (the rule
+    reproduces the book).
+  - User projects: 47 of 53 agree. Differences: 26998 / 26993 TD4 line 4 (rule 0 → the fix); 26998 / 26993 TD5 line 2
+    (rule 1310 vs 1339 lb, today −29 lb open = the accepted G2 item of 2026-11-10 — the rule would close it exactly);
+    26999 TD2 lines 5 / 5.5 (P from a wall-less line handed into the TD as a strut — a different mechanism, today's P
+    closes: the rule must NOT apply to handed strut loads).
+  - **Rejected by the user (2026-12-11):** it defines P from the closure check, which mixes the method with the engine —
+    the check must stay an independent check of the method.
+- **Method-consistent variants checked 2026-12-11** (full scratch copies of src, repo untouched; 24 local DA items incl.
+  the 9 book examples, DA tests, book doc):
+  | variant | change | TD4 (26998 / 26993) | everything else |
+  |---|---|---|---|
+  | V1 | `chordForce`: a line that is the chord of several diaphragm pieces carries the NET of their M/d (today: the first piece found) | unchanged (still open by P) | no change anywhere |
+  | V2 | V1 + automatic load lines: an edge where the line is the chord of two different diaphragms also counts → line 4 becomes `both` | P 17.4 → 3.6 lb; still open by P (8.8 lb at 48.4 k, fails ≈ 165 k) | no change |
+  | V3 | V2 + `both` on a chord that continues through the TD: compare both chord forces at the same section (the high edge) — the TD carries only the jump at the joint | **P = 0** ("no disrupted force at its load line"), line 4 closes exactly at 20 / 48.4 / 100 k | no change; book doc identical (649 values); line forces of all 24 items identical |
+  V3 keeps one idea through method and engine: the TD carries the jump of the member force at its joint (method,
+  section M/d, net of the pieces on the line); the member runs (engine) then close without being used to set P.
+  Tests to update with V3: daRound1210 and swdDaStatus use 26998 at 48.4 k as their failing example — it no longer
+  fails (needs another failing example). The (a) warning stays as a safety net (manual one-sided lines).
+  TD5 / line 2 29 lb (G2, accepted 2026-11-10) is a separate item — not touched by V1–V3.
+- **V3 BUILT 2026-12-11 (user: "yes, build V3"):** tdMembers `chordForce` (net of the pieces on a line), tdGeometry
+  `detectTdLoads` (an edge where the grid is the chord of two different diaphragms counts), tdDerive `deriveTd` (a
+  `both` chord that continues through the TD: both forces at the high edge). Repo results = the V3 probe on all 24 local
+  DA items (only TD4 of 26998 / 26993 changes: P 0, "no disrupted force", line forces identical); book doc identical.
+  Tests: daRound1210 (V3 + V1 tests); the failing example of daRound1210 / swdDaStatus / swdPin is now 26998 48.4 k with
+  TD4's load line set one-sided by hand (the case before the fix).
+- **(a) built 2026-12-10:** warning `td-pass-through` (passThroughWarnings, diaphragmAnalysis.js) when a one-sided load
+  line's grid carries ≥ 10 % of the TD load in from the other edge AND its run is left open by ≥ half the TD load.
+  Local DB: only 26998 / 26993 TD4 flagged (24 DA items incl. the 9 book examples). Test in daRound1210.
+- So "does not close" here is a load-line rule gap: a chord that passes through a TD from the other edge is not
+  counted. Options when picked up: (a) a plan warning when an automatic load line's grid also continues into the TD
+  from the other edge with a chord force (TD4: "line 4 passes through TD4 — check whether TD4 is needed"); (b) engine:
+  for such a line, P = force arriving at the + edge − force arriving at the − edge (needs the "both" formula
+  understood first, and the 9 book examples / 649 values unchanged); (c) a relative-only tolerance would hide it — not
+  recommended. Hand check of TD4 and line 4 before (b).
+**Update 2026-11-11:** PR #9 **merged to master** (c92a672), including 5bc7251 — ELF equation numbers per ASCE 7-22 (C_vx Eq. 12.8-13, F_x 12.8-12, V_x 12.8-14; user). The shear wall branch (PR #10) merged master in; all DA tests pass with the SWD v27 changes.
 **State:** committed on `da-phase3-td-engine` (36f892e, then the ELF review commit) and pushed; **PR #9 → master** open
 (the PR link is in the PR list; PR #8 merged 2026-11-09). CALC_VERSION **td-v19**, ELF **v2**; SWD untouched (CALC v24,
 freeze identical). `npm test` 724 ok, build OK, books 649 / 649.
@@ -27,7 +170,7 @@ freeze identical). `npm test` 724 ok, build OK, books 649 / 649.
   different Seismic Base Shear items; +25 % tick ≠ linked ELF 25 % box.
 
 **Open, next session:**
-1. User: merge PR #9 after review; export a DA PDF from 26998 in the app (the drawings were checked in Chrome by
+1. ~~User: merge PR #9 after review~~ (merged 2026-11-11); export a DA PDF from 26998 in the app (the drawings were checked in Chrome by
    rendering the fixtures in the page, not by a real download).
 2. ~~User to confirm: V_x = ΣF_i is ASCE 7-22 Eq. 12.8-13~~ **Resolved 2026-11-10 (user):** ASCE 7-22 numbering is C_vx Eq. 12.8-13, F_x Eq. 12.8-12, V_x = ΣF_i Eq. 12.8-14 (ELF table + equations page + tests updated).
 3. Saved ELF items with the light-frame or 25 % box ticked get lower collector forces when opened (v2 rules); the k_C

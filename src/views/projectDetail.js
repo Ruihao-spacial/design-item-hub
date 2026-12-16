@@ -2,16 +2,18 @@ import { el, clearEl, formatDate, showToast } from '../utils.js';
 import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems, cloneProject, duplicateItem } from '../db.js';
 import { DESIGN_ITEM_MODULES, getModule } from '../modules/registry.js';
 import { exportItemPdf } from '../pdf.js';
-import { linkChanges } from '../results.js';
+import { linkChanges, linkProblems, currentOutputs, withResultsCache } from '../results.js';
+import { daProblemRows } from '../modules/shearWallDaStatus.js';
 
 export async function renderProjectDetail(container, state, handlers) {
   const { onBack, onOpenItem, onAddItem, onDeleted, onCloned } = handlers;
   clearEl(container);
   const p = state.currentProject;
-  if (!p) { onBack(); return; }
+  if (!p) { onBack(true); return; }
 
+  // onBack(true) = the all-projects page (fixed 2026-12-10: onBack() reopened this project page)
   container.appendChild(el('div', { className: 'breadcrumb' },
-    el('a', { href: '#', onClick(e) { e.preventDefault(); onBack(); } }, 'Projects'),
+    el('a', { href: '#', onClick(e) { e.preventDefault(); onBack(true); } }, 'Projects'),
     el('span', { className: 'sep' }, '/'),
     el('span', { className: 'mono', style: { fontWeight: '600' } }, p.displayNumber || p.projectNumber),
   ));
@@ -54,6 +56,8 @@ export async function renderProjectDetail(container, state, handlers) {
     container.appendChild(el('div', { className: 'error-banner', role: 'alert' }, 'Calculations could not be loaded. Refresh the page to try again.'));
     showToast('Calculations could not be loaded.', 'error');
   }
+  // left while the list was loading ("Projects" / an item clicked): do not draw over the page now shown (2026-12-10)
+  if (state.view !== 'project-detail' || state.currentProject !== p) return;
   state.items = items;
   const activeItems = items.filter((it) => !it.archived);
   const archivedItems = items.filter((it) => it.archived);
@@ -69,10 +73,23 @@ export async function renderProjectDetail(container, state, handlers) {
     ));
   } else {
     const panel = el('div', { className: 'panel' });
-    activeItems.forEach((item) => {
+    withResultsCache(() => activeItems.forEach((item) => {
       const mod = getModule(item.type);
       const isStale = mod && item.calcVersion !== mod.calcVersion;
-      const changes = mod ? linkChanges(mod, item, items) : [];
+      // DA line loads are reported by linkProblems (red badge, user 2026-12-10); other upstream changes stay yellow
+      const problems = mod ? linkProblems(mod, item, items) : [];
+      const changes = mod ? linkChanges(mod, item, items).filter(c => !c.daLoad) : [];
+      const problemBadge = problems.length ? el('span', { className: 'badge badge-fail', 'data-linkproblems': '1',
+        title: daProblemRows(problems).map(([a, b]) => (a ? a + ': ' : '  ') + b).join('\n') + '\nOpen the item for details.' },
+        problems.some(p => p.kind === 'daFails') ? 'Linked DA fails' : 'DA loads not updated') : null;
+      // an item that does not pass by its own checks (user 2026-12-10: a failing Diaphragm Analysis shows it here too)
+      let failing = null;
+      if (mod && mod.failingSummary) { try { failing = mod.failingSummary(currentOutputs(mod, item, items) || {}); } catch (e) { failing = null; } }
+      const failBadge = failing ? el('span', { className: 'badge badge-fail', 'data-itemfails': '1', title: failing.tip }, failing.text) : null;
+      // design lock (user 2026-12-10): 🔒 locked / 🔓 lock broken
+      let lock = null;
+      if (mod && mod.lockBadge) { try { lock = mod.lockBadge(((mod.migrate ? mod.migrate({ ...item }) : item).inputs) || {}, currentOutputs(mod, item, items), problems); } catch (e) { lock = null; } }
+      const lockBadge = lock ? el('span', { className: 'badge ' + (lock.fail ? 'badge-fail' : 'badge-pass'), 'data-lockbadge': lock.fail ? 'broken' : 'locked', title: lock.tip }, lock.text) : null;
       const changesTip = changes.slice(0, 4).map(c => c.source + ': ' + c.label + (c.missing ? '' : ' ' + c.from + ' → ' + c.to)).join('\n')
         + (changes.length > 4 ? '\n+' + (changes.length - 4) + ' more' : '') + '\nOpen the item and click "Update from linked items".';
       panel.appendChild(el('div', { className: 'item-row' },
@@ -84,6 +101,9 @@ export async function renderProjectDetail(container, state, handlers) {
               ? 'Saved with an older calc version. Results shown are recalculated with the current version; re-save to refresh the saved record.'
               : 'Saved with an older calc version — re-save to update the results.' }, 'Stale') : null,
             changes.length ? el('span', { className: 'badge badge-stale', title: changesTip }, 'Upstream changed') : null,
+            lockBadge,
+            problemBadge,
+            failBadge,
           ),
           el('div', { className: 'item-meta' }, el('span', null, item.enteredBy || '—'), el('span', null, formatDate(item.createdAt))),
         ),
@@ -118,7 +138,7 @@ export async function renderProjectDetail(container, state, handlers) {
             } }, 'Archive'),
         ),
       ));
-    });
+    }));
     container.appendChild(panel);
   }
 

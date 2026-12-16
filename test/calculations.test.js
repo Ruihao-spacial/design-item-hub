@@ -60,9 +60,15 @@ test('validation blocks incomplete structural calculations', () => {
     sds: 0.8, cs: 0.1, ie: 1, omega0: 3, rho: 1, k: 1,
     levels: [{ name: 'Roof', wx: '', hx: 30 }],
   }).some(message => message.includes('seismic weight')));
-  assert.ok(validateEngineeringInputs('shear_wall_design', {
+  // a line with no walls yet can be saved (user 2026-12-10); a wall past the end of its line is still refused
+  assert.deepEqual(validateEngineeringInputs('shear_wall_design', {
     sds: 0.8, loadType: 'seismic',
     levels: [{ id: 'roof', name: 'Roof', floorToFloor: 10 }],
     directions: [{ name: 'N-S', lines: [{ name: 'Line 1', totalLength: 20, walls: [] }] }],
-  }).some(message => message.includes('wall segment')));
+  }), []);
+  assert.ok(validateEngineeringInputs('shear_wall_design', {
+    sds: 0.8, loadType: 'seismic',
+    levels: [{ id: 'roof', name: 'Roof', floorToFloor: 10 }],
+    directions: [{ name: 'N-S', lines: [{ name: 'Line 1', totalLength: 20, walls: [{ mark: 'SW-1', levelId: 'roof', position: 18, length: 4 }] }] }],
+  }).some(message => message.includes('extends beyond')));
 });

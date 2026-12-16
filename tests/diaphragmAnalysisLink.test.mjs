@@ -129,7 +129,8 @@ test('SWD line loads from DA: notice lists them, Update copies them, linked leve
   const swdDef = swdCase();
   swdDef.refs = { diaphragmSources: ['da-1'] };
   const dir = swdDef.directions[0];
-  const fake = { level: 'Roof', lineForces: [{ swdDirId: dir.id, swdLineId: 'ln-a', E: 6.34841, W: null }] };
+  // no wind case = 0 (a real DA sends null only for a held case, which Update skips since 2026-12-10 — swdDaStatus.test.mjs)
+  const fake = { level: 'Roof', lineForces: [{ swdDirId: dir.id, swdLineId: 'ln-a', E: 6.34841, W: 0 }] };
   const ch = swdMod.linkDiff(clone(swdDef), { diaphragmSources: [{ id: 'da-1', ...fake }] });
   assert.equal(ch.length, 1);
   assert.equal(ch[0].refKey, 'diaphragmSources');

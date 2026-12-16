@@ -209,6 +209,7 @@ async function renderCurrentView() {
       moduleId: state._moduleId,
       itemId: state._itemId,
       onBack: (toProjects) => navigate(toProjects ? 'projects' : 'project-detail'),
+      onOpenItem: (id) => navigate('item-form', { _itemId: id, _moduleId: null }), // e.g. SWD → a linked DA that fails
       onSaved: async (savedId, stayOnForm) => {
         try {
           state.currentProject = await getProject(state.currentProject.projectNumber);

@@ -252,6 +252,8 @@ test('Mid-wall end without a post: warning and no transfer into the wall below',
   assert.equal(d.receiver.type, 'wall_mid');
   const w = ln.loadPathAudit.warnings.find(x => x.type === 'unsupported_wall' && x.elementMark === 'SW-7');
   assert.ok(w && /add a post/.test(w.message), JSON.stringify(ln.loadPathAudit.warnings));
+  // user 2026-12-10: the warning says where the post goes (story below, x)
+  assert.match(w.message, /right end at 41\.0 ft lands mid-wall on SW-8 — add a post in .+ at 41\.0 ft/);
   const sw8 = wallRes(ln, 'SW-8');
   const c8 = sw8.combos['0.6D+0.7ρE_neg'], a8 = sw8.accumPerCombo['0.6D+0.7ρE_neg'];
   assert.ok(near(a8.tensionRight, c8.tensionRight), 'SW-8 right T unchanged');

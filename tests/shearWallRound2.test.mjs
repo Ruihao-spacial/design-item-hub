@@ -328,7 +328,8 @@ test('WSWH UI: Strong-Wall tab, PDF section, Summary settings and wall panel ren
   assert.ok(secs.some(s => /two-story stack/.test(s.title)));
   const form = document.createElement('div');
   shearWallDesign.renderForm(form, JSON.parse(JSON.stringify(inp)), () => {}, [], () => {});
-  assert.ok(form.textContent.includes('Strong-Wall WSWH (Simpson)'));
+  assert.ok(form.textContent.includes('Foundation concrete strength')); // Setup section (renamed 2026-12-10, no "WSWH")
+  assert.ok(form.querySelector('[data-foundationfc]'));
   // Wall panel of a WSWH wall: type / width / condition, no nailing field
   const c = document.createElement('div');
   const ln = JSON.parse(JSON.stringify(inp.directions[0].lines[0]));

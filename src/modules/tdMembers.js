@@ -68,7 +68,19 @@ export function zeroShearPoint(d, st, c) {
 }
 
 // Force in the member on line c (along the span) at section s. Returns { N, how, diaphragm } or null.
+// Chord force of line c at section s. A line that is the chord of several diaphragm pieces (one ends on it, the next
+// starts on it) carries the NET of their chord forces (DA item 6, user 2026-12-11; before, the first piece found was
+// taken: 26998 TD4 line 4 at x 100 gave 1718 lb, the net is 33 lb — the member run agrees).
 export function chordForce(cs, c, s, side = '') {
+  const parts = [];
+  for (const d of cs.diaphragms) { const r = chordForceOf({ ...cs, diaphragms: [d] }, c, s, side); if (r) parts.push(r); }
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0];
+  return { N: parts.reduce((a, r) => a + r.N, 0), how: 'net of ' + parts.length + ' pieces: ' + parts.map(r => r.diaphragm + ' ' + r.how + ' = ' + Math.round(r.N)).join(' + '),
+    diaphragm: parts.map(r => r.diaphragm).join('+') };
+}
+// one diaphragm piece (cs.diaphragms = [d])
+function chordForceOf(cs, c, s, side = '') {
   for (const d of cs.diaphragms) {
     if (s < d.lo - EPS || s > d.hi + EPS || c < d.across[0] - EPS || c > d.across[1] + EPS) continue;
     const x = intervalAt(d, s, side);
@@ -179,6 +191,7 @@ export function crossForce(cs, g, c, tdRanges = []) {
   // A wall of this line running past the TD edge into the TD (user test 26998, 2026-11-06: SW-8 y 54–57.5, TD1 from 57):
   // the part inside takes its share straight out of the member, not through the TD shear — so it belongs to P, as if
   // the member were integrated on to the wall end (the TD's own field there is not part of P).
+  // returned as wallIn too: a load line from both sides counts it once (DA item 5, 2026-12-11)
   const wallIn = (lo2, hi2) => {
     let t = 0;
     for (const w of (ln && ln.walls) || []) {
@@ -190,11 +203,11 @@ export function crossForce(cs, g, c, tdRanges = []) {
   const tdFrom = c0 => tdRanges.find(r => near(r[0], c0)), tdTo = c0 => tdRanges.find(r => near(r[1], c0));
   if (freeA) {
     const td = near(c, b) ? tdFrom(c) : null, extra = td ? wallIn(c, td[1]) : 0;
-    return { N: integ(a, c) + extra, how: 'integrated from the free end at ' + +a.toFixed(2) + (Math.abs(extra) > 0.5 ? ` + ${Math.round(extra)} lb of the wall part inside the TD` : '') };
+    return { N: integ(a, c) + extra, wallIn: extra, how: 'integrated from the free end at ' + +a.toFixed(2) + (Math.abs(extra) > 0.5 ? ` + ${Math.round(extra)} lb of the wall part inside the TD` : '') };
   }
   if (freeB) {
     const td = near(c, a) ? tdTo(c) : null, extra = td ? wallIn(td[0], c) : 0;
-    return { N: -(integ(c, b) + extra), how: 'integrated from the free end at ' + +b.toFixed(2) + (Math.abs(extra) > 0.5 ? ` + ${Math.round(extra)} lb of the wall part inside the TD` : '') };
+    return { N: -(integ(c, b) + extra), wallIn: extra, how: 'integrated from the free end at ' + +b.toFixed(2) + (Math.abs(extra) > 0.5 ? ` + ${Math.round(extra)} lb of the wall part inside the TD` : '') };
   }
   const Q = integ(a, b);
   return { N: -Q / 2 + integ(a, c), how: 'between two TDs: split equally (book Ex 4.2)' };

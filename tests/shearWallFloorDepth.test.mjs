@@ -10,6 +10,7 @@ import { checkShearWallItem } from '../scripts/lib/shearWallLoadCheck.mjs'; // s
 import { calcAll } from '../src/modules/shearWallCalc.js';
 import { floorDepthBelowIn, strapSpanInfo } from '../src/modules/shearWallHardware.js';
 import { wallDefinitionRows } from '../src/modules/shearWallCalcSheet.js';
+import { shearWallDesign } from '../src/modules/shearWallDesign.js';
 void checkShearWallItem;
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, (msg || '') + ' expected ' + b + ' ± ' + tol + ', got ' + a);
@@ -130,12 +131,70 @@ test('Strap table from the depth: 12" → 16", 17" → 18", 24" → 24", 25" →
 });
 
 test('Blank depth = results identical to an item saved before the field existed', () => {
-  const strip = (x) => JSON.stringify(x);
+  // the blank-depth warning list (2026-12-10) differs on purpose; every calculated value must not
+  const strip = (x) => JSON.stringify(x, (k, v) => (k === 'depthWarnings' ? undefined : v));
   const before = calcAll(model({ depth: 'absent' }));
   assert.equal(strip(calcAll(model({ depth: '' }))), strip(before));
   assert.equal(strip(calcAll(model({ depth: '0', ground: '' }))), strip(before));
   assert.equal(wall(before.perDirection[0].perLine[0], 'U').otmH, undefined);
   near(T(wall(before.perDirection[0].perLine[0], 'B')).tensionLeft, 10.875, 1e-9, 'today: 1.5 × 8 / 4 + 3.5 × 9 / 4');
+});
+
+test('Blank depth rows warn (user 2026-12-10): floor and Ground; an entered 0 does not; results unchanged', () => {
+  const msgs = (inputs) => (lineOf(inputs).depthWarnings || []).map(d => d.rowName);
+  // depth '12', Ground absent → only Ground warns (under the 2nd Floor walls)
+  assert.deepEqual(msgs(model()), ['Ground']);
+  // both blank → the 2nd Floor row (under the Roof walls) and Ground
+  assert.deepEqual(msgs(model({ depth: '' })), ['2nd Floor', 'Ground']);
+  assert.deepEqual(msgs(model({ depth: 'absent', ground: '  ' })), ['2nd Floor', 'Ground']);
+  // entered 0 = the engineer's answer
+  assert.deepEqual(msgs(model({ depth: '0', ground: '0' })), []);
+  assert.deepEqual(msgs(model({ depth: '12', ground: 0 })), []);
+  const ln = lineOf(model({ depth: '' }));
+  const w = ln.depthWarnings[0];
+  assert.match(w.message, /under the Roof walls is not entered/);
+  assert.match(w.message, /row "2nd Floor"/);
+  assert.match(ln.depthWarnings[1].message, /^Ground depth \(1st FF to TOC\)/);
+  assert.equal(notPassing(ln).length, 0, 'a warning, never a failed check');
+});
+
+test('A level with no walls on this line does not warn for its floor', () => {
+  const inputs = model({ depth: '' , ground: '0' });
+  inputs.directions[0].lines[0].walls = inputs.directions[0].lines[0].walls.filter(w => w.levelId !== 'r');
+  assert.deepEqual((lineOf(inputs).depthWarnings || []).map(d => d.rowName), []);
+});
+
+test('Line status, results and PDF show the blank-depth warning as WARN, not NG', () => {
+  const inputs = model({ depth: '' });
+  const outputs = shearWallDesign.calc(inputs);
+  const secs = shearWallDesign.pdfSections({ ...inputs, pdfReport: 'summary' });
+  const sec = secs.find(s => /Floor plate depth not entered/.test(s.title || ''));
+  assert.ok(sec && sec.rows.length === 1 && /row "2nd Floor"/.test(sec.rows[0][1].t), 'PDF warning: the floor row only');
+  const note = secs.find(s => /Ground depth note/.test(s.title || ''));
+  assert.ok(note && /^ⓘ Ground depth/.test(note.rows[0][1]), 'PDF note: the Ground row, plain text');
+  const front = secs.find(s => s.title === 'Wall lines');
+  assert.equal(front.table.rows[0][3].t, 'WARN');
+  const box = document.createElement('div');
+  shearWallDesign.renderOutputs(box, outputs);
+  assert.match(box.textContent, /floor plate depth not entered/);
+});
+
+test('Blank Ground only (floors entered): a note, not a warning — line status and PDF front page as with Ground = 0', () => {
+  const inputs = model({ depth: '12' }); // Ground absent
+  const outputs = shearWallDesign.calc(inputs);
+  assert.deepEqual(outputs.perDirection[0].perLine[0].depthWarnings.map(d => d.rowName), ['Ground']);
+  const box = document.createElement('div');
+  shearWallDesign.renderOutputs(box, outputs);
+  assert.doesNotMatch(box.textContent, /floor plate depth not entered/);
+  // same status as with Ground entered as 0 (this model has its own h/b warning)
+  const box0 = document.createElement('div');
+  shearWallDesign.renderOutputs(box0, shearWallDesign.calc(model({ depth: '12', ground: '0' })));
+  assert.equal(box.textContent, box0.textContent);
+  const secs = shearWallDesign.pdfSections({ ...inputs, pdfReport: 'summary' });
+  const secs0 = shearWallDesign.pdfSections({ ...model({ depth: '12', ground: '0' }), pdfReport: 'summary' });
+  assert.ok(!secs.some(s => /Floor plate depth not entered/.test(s.title || '')));
+  assert.ok(secs.some(s => /Ground depth note/.test(s.title || '')));
+  assert.deepEqual(secs.find(s => s.title === 'Wall lines').table.rows[0][3], secs0.find(s => s.title === 'Wall lines').table.rows[0][3]);
 });
 
 console.log(passed + ' passed');

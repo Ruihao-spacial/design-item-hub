@@ -18,7 +18,7 @@
 // td_closure_tol = CLOSURE_TOL.
 import { chordForce, crossForce, vAt, wallR } from './tdMembers.js';
 import { runTd } from './tdCalc.js';
-import { breakCoords, isSheathed } from './tdGeometry.js';
+import { breakCoords, isSheathed, tdFrame } from './tdGeometry.js';
 const r2 = v => Math.round(v * 100) / 100;
 
 export const CLOSURE_TOL = 0.01; // relative to |P1| + |P2|; the book's residuals are far below (Ex 4.3: ~0.07 %)
@@ -46,7 +46,13 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
   const P = f.loads.map((l, i) => {
     let N = null, txt;
     if (type === 'chord' && l.side === 0) { // members from both edges (G1): P = N from the high edge − N from the low edge
-      const rl = chordForce(cs, l.grid.at, e1, '-'), rh = chordForce(cs, l.grid.at, e2, '+');
+      // a chord that continues through the TD (still a chord just inside the high edge): both chord forces are taken at
+      // the same section, the high edge — the TD carries only the jump at that joint (DA item 6, user 2026-12-11;
+      // 26998 TD4 line 4: 42 − 42 = 0, "no disrupted force"). Otherwise (Ex 8.1 TD1 line B) the low edge as before.
+      const rIn = chordForce(cs, l.grid.at, e2, '-');
+      const through = rIn && !/inside a band/.test(rIn.how);
+      const rl = through ? { ...rIn, how: 'continuous through the TD, at the high edge: ' + rIn.how } : chordForce(cs, l.grid.at, e1, '-');
+      const rh = chordForce(cs, l.grid.at, e2, '+');
       if (rl || rh) {
         const Pv = (rh ? rh.N : 0) - (rl ? rl.N : 0);
         how['td_P' + (i + 1)] = `line ${l.grid.name} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`;
@@ -69,8 +75,12 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
       if (l.side === 0) { // members from both edges (as G1 for a chord, user test 2026-11-03): P = N at the high edge − N at the low edge
         const rl = crossForce(cs, l.grid, e1, ranges), rh = crossForce(cs, l.grid, e2, ranges);
         if (rl || rh) {
-          how['td_P' + (i + 1)] = `${tag} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`;
-          return (rh ? rh.N : 0) - (rl ? rl.N : 0);
+          // a wall standing inside the TD is one disruption, but each side's force includes it — count it once
+          // (DA item 5, user 2026-12-11; 26011-Main Roof TD7 / SW-54: 3518 lb before, 1838 lb = left or right alone)
+          const W = rl && rh && Math.abs(rl.wallIn || 0) > 1e-9 && Math.abs(rh.wallIn || 0) > 1e-9 ? rl.wallIn : 0;
+          how['td_P' + (i + 1)] = `${tag} from both sides: ${Math.round(rh ? rh.N : 0)} lb at the high edge (${rh ? rh.how : 'none'}) − ${Math.round(rl ? rl.N : 0)} lb at the low edge (${rl ? rl.how : 'none'})`
+            + (W ? ` + ${Math.round(W)} lb (the wall inside the TD, counted once)` : '');
+          return (rh ? rh.N : 0) - (rl ? rl.N : 0) + W;
         }
       }
       const r = l.side === 0 ? null : crossForce(cs, l.grid, l.side > 0 ? e2 : e1, ranges);
@@ -79,6 +89,13 @@ export function deriveTd(plan, cs, t, f, opts = {}) {
     if (N === null) { issues.push({ code: 'td-no-P', msg: `TD ${t.mark}: no member force found at load line ${l.grid.name}.` }); return 0; }
     how['td_P' + (i + 1)] = txt;
     return N * l.side;
+  });
+  // statics of the strut (runTds): the support reactions of the TDs held on the integrated stretch of this load line
+  f.loads.forEach((l, i) => {
+    const h = cs.tdHeld && cs.tdHeld.get(t.id + '|' + l.grid.id);
+    if (!h) return;
+    P[i] = (P[i] || 0) + h.dP;
+    how['td_P' + (i + 1)] = (how['td_P' + (i + 1)] || '') + `; + ${Math.round(h.dP)} lb, the support reaction of ${h.from.join(', ')} on line ${l.grid.name} (on the stretch the strut force is integrated over)`;
   });
   // G2 (closure solver): a load line that is also a support of another TD takes a share of that TD's reaction
   f.loads.forEach((l, i) => {
@@ -232,13 +249,67 @@ export function continuingEdges(plan, t, f) {
 }
 
 // Derive and run every TD of the case. inputsTds: the stored TDs (engineer review); f: tdFrame per TD id.
+// Statics of a strut (user 2026-12-14; 26998 TD5 / line 2, the 29 lb of 2026-11-10): a strut load line whose P is
+// integrated along the line from a free end takes the support reactions of the other TDs held on that line along the
+// integrated stretch (TD6 on line 2 at x 100–109). A line that loads two or more TDs stays with G2 (the closure solver
+// splits the reaction, Ex 8.1 line B); a chord load from the section rule (Ex 8.1 line D, M/H) is not an integration
+// along the line and is unchanged. Two passes: the held TDs' reactions come from the first.
 export function runTds(plan, cs, frames, inputsTds, opts) {
-  return plan.tds.filter(t => t.dir === cs.dir).map(t => {
+  const first = runTdsOnce(plan, cs, frames, inputsTds, opts);
+  const caseTds = plan.tds.filter(t => t.dir === cs.dir);
+  const adds = new Map();
+  for (const t of caseTds) {
     const f = frames.get(t.id);
+    if (!f || !f.ok || f.spanAxis !== cs.axis) continue; // strut load lines only
+    for (const l of t.loads) {
+      if (!l.grid) continue;
+      const held = caseTds.filter(o => o !== t && o.supports.some(g => g && g.id === l.grid.id));
+      const loaded = caseTds.filter(o => o.loads.some(m => m.grid && m.grid.id === l.grid.id) && !held.includes(o));
+      if (!held.length || loaded.length >= 2) continue;
+      const side = l.side === '-' ? -1 : l.side === 'both' ? 0 : 1;
+      const lo = Math.min(f.edgeX1, f.edgeX2), hi = Math.max(f.edgeX1, f.edgeX2);
+      const paths = side > 0 ? [[hi, Infinity]] : side < 0 ? [[-Infinity, lo]] : [[hi, Infinity], [-Infinity, lo]];
+      let dP = 0;
+      const from = [];
+      for (const h of held) {
+        const [a, b] = l.grid.axis === 'y' ? [h.x1, h.x2] : [h.y1, h.y2];
+        if (!paths.some(([p, q]) => Math.min(b, q) - Math.max(a, p) > 1e-6)) continue;
+        const hr = first.find(x => x.tdId === h.id && x.terminal === 'OUTPUT' && x.outputs);
+        if (!hr) continue;
+        const hf = frames.get(h.id);
+        dP += (hf.top && hf.top.id === l.grid.id ? hr.outputs.td_F_sup_top : hr.outputs.td_F_sup_bot) || 0;
+        from.push(h.mark);
+      }
+      if (Math.abs(dP) > 1e-9) adds.set(t.id + '|' + l.grid.id, { dP, from });
+    }
+  }
+  if (!adds.size) return first;
+  cs.tdHeld = adds;
+  const second = runTdsOnce(plan, cs, frames, inputsTds, opts);
+  delete cs.tdHeld;
+  return second;
+}
+function runTdsOnce(plan, cs, frames, inputsTds, opts) {
+  return plan.tds.filter(t => t.dir === cs.dir).map(t0 => {
+    let t = t0, f = frames.get(t0.id);
     const base = { tdId: t.id, mark: t.mark, caseId: cs.id };
     if (t.auto && !t.loads.length) return { ...base, terminal: 'NOT_RUN', issues: [{ code: 'td-no-load', warn: true, msg: `TD ${t.mark}: no load line found on the plan — it carries nothing.` }] };
     if (!f || !f.ok) return { ...base, terminal: 'NOT_RUN', issues: [{ code: 'td-geometry', msg: `TD ${t.mark}: ${(f && f.issues.join('; ')) || 'geometry incomplete'}.` }] };
-    const dv = deriveTd(plan, cs, t, f, opts);
+    let dv = deriveTd(plan, cs, t, f, opts);
+    // A load line with no disrupted force (P = 0) is left out where the engine would refuse the TD — a direct run whose
+    // first load is 0 (user 2026-12-14); superposed runs take a zero load as is (26999 TD2). As a TD whose only load
+    // line carries nothing ("no disrupted force").
+    const isDirect = fr => { const g0 = fr.geometry, tp = fr.tips || {}; const from0 = (opts && opts.superposeFrom) || SUPERPOSE_FROM;
+      return fr.loads.length < from0 && (g0.td_support === 'simple' ? fr.loads.every(l => runKind(l.y, g0.td_span) === 'span')
+        : tp.top === null && tp.bottom !== null && fr.loads.length === 1 && Math.abs(fr.loads[0].y - tp.bottom) < 0.01); };
+    if (dv.P.length > 1 && isDirect(f) && Math.abs(dv.skill.td_P1) < 0.5 && !dv.P.every(p => Math.abs(p) < 0.5)) {
+      const zero = new Set(f.loads.filter((l, i) => Math.abs(dv.P[i] || 0) < 0.5).map(l => l.grid.id));
+      const dropped = f.loads.filter(l => zero.has(l.grid.id)).map(l => l.grid.name);
+      t = { ...t, loads: t.loads.filter(l => !(l.grid && zero.has(l.grid.id))) };
+      f = tdFrame(t);
+      dv = deriveTd(plan, cs, t, f, opts);
+      dv.issues.push({ code: 'td-load-dropped', warn: true, msg: `TD ${t.mark}: no disrupted force at load line ${dropped.join(', ')} — that line is left out; the TD carries the others.` });
+    }
     if (dv.P.every(p => Math.abs(p) < 0.5))
       return { ...base, type: dv.type, skill: dv.skill, how: dv.how, terminal: 'NOT_RUN', issues: [...dv.issues, { code: 'td-no-load', warn: true,
         msg: `TD ${t.mark}: no disrupted force at its load line(s) on the basic field${dv.issues.some(i => i.code === 'td-load-wall-line') ? ' — the line\'s own walls take it' : ''}.` }] };
