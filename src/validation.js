@@ -176,6 +176,10 @@ function validateShearWall(inputs, errors) {
           // Strong-Wall SSWH (steel): same rules, widths 12 / 15 / 18 / 21 / 24 in
           if ((wall.openings || []).length) errors.push(`${wallLabel}: a Strong-Wall SSWH panel cannot have openings.`);
           if (!['12', '15', '18', '21', '24'].includes(String(wall.wswhWidth))) errors.push(`${wallLabel}: pick an SSWH width (12, 15, 18, 21 or 24 in).`);
+        } else if (wall.systemType === 'smf') {
+          // steel moment frame (design deferred, user 2026-12-16): no openings; a known frame type
+          if ((wall.openings || []).length) errors.push(`${wallLabel}: a moment frame cannot have openings.`);
+          if (wall.frameType && !['SMF', 'IMF', 'OMF'].includes(String(wall.frameType))) errors.push(`${wallLabel}: pick a frame type (SMF, IMF or OMF).`);
         } else {
           validateWallOpenings(errors, wall, wallLabel, lineLevels(levels, line).find(l => l.id === wall.levelId));
         }

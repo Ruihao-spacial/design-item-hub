@@ -32,7 +32,7 @@ export function pinDesign(inputs, outputs, onlyLineId = null) {
     if (!line) continue;
     for (const wr of (ln.perLevel || []).flatMap(pl => pl.walls || [])) {
       const w = (line.walls || []).find(x => x.id === wr.wallId);
-      if (!w) continue;
+      if (!w || w.systemType === 'smf') continue; // moment frame: nothing to pin (design deferred)
       const mark = wr.mark || w.mark || w.id;
       if (isWswhWall(w)) {
         const a = wr.anchorageLeft, b = wr.anchorageRight;
