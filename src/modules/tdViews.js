@@ -65,7 +65,7 @@ function drawLineForces(plan, cs, v, layer) {
     for (const w of ln.walls || []) {
       const m = (w.from + w.to) / 2;
       const [wx, wy] = gr.axis === 'x' ? [v.sx(gr.at) + 4, v.sy(m)] : [v.sx(m), v.sy(gr.at) + 12];
-      layer.appendChild(label(wx, wy, (w.mark || 'wall') + ' ' + f0(w.share) + ' lb · ' + f1(w.v) + ' plf', { 'text-anchor': gr.axis === 'x' ? 'start' : 'middle', fill: '#4338ca', 'font-size': 9 }));
+      layer.appendChild(label(wx, wy, (w.mark || 'wall') + ' ' + f0(w.share) + ' lb · ' + (w.frame ? 'frame' : f1(w.v) + ' plf'), { 'text-anchor': gr.axis === 'x' ? 'start' : 'middle', fill: '#4338ca', 'font-size': 9 }));
     }
   }
 }
@@ -516,7 +516,7 @@ export function renderAnalysis(plan, results, pick) {
     lt.appendChild(el('tr', null, el('td', null, ln.name), el('td', { className: 'mono' }, f0(ln.P)),
       el('td', { style: { fontSize: '0.78rem' } }, (ln.from || []).map(f => f.src + ' ' + f0(f.F * cs.sigma)).join(' · ')
         + (cs.offset && (ln.walls || []).length ? ' → iterated to closure (table below)' : '')),
-      el('td', { className: 'mono', style: { fontSize: '0.8rem' } }, ln.into ? 'into ' + ln.into.join(', ') : (ln.walls || []).map(w => (w.mark || 'wall') + ' ' + f0(w.share) + ' · ' + f1(w.v)).join('; ') || (ln.noWall ? 'no wall' : '—')),
+      el('td', { className: 'mono', style: { fontSize: '0.8rem' } }, ln.into ? 'into ' + ln.into.join(', ') : (ln.walls || []).map(w => (w.mark || 'wall') + ' ' + f0(w.share) + ' · ' + (w.frame ? 'frame' : f1(w.v))).join('; ') || (ln.noWall ? 'no wall' : '—')),
       el('td', { style: { fontSize: '0.78rem' } }, (ln.walls || []).length ? (ln.walls[0].basis === 'swd' ? 'Shear Wall Design' : ln.walls[0].basis === 'group' ? 'by length across ' + ln.group : 'by length') : '')));
   }
   const total = caseLoad(cs);

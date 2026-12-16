@@ -10,6 +10,7 @@ import { wallDeflection, wallDeflectionAtShare, postArea, driftLimit } from './s
 import { lineChecks } from './shearWallChecks.js';
 import { isWswh, wswhWidthIn, wswhWidthFt, lookupWswh, stackedBaseCheck, selectWswhAnchor, RAISED_ANCHOR, tssKitAnchor, panelPostOf, conditionLabel, familyOf } from './shearWallWswh.js';
 import { lineLevels } from './shearWallTypes.js';
+import { isFrame, frameTypeOf, frameLabel } from './shearWallFrame.js';
 
 // Records which calc produced a stored results snapshot (results are always regenerated for display)
 export const CALC_VERSION = 'v27'; // v27 (2026-11-10): stacked WSWH base moment M = V₁·h₁ + V₂·(h₂ + d) at story heights (V₂·H₁ was counted twice), M_allow / Δ / T from Table 07 (p. 50), floor depth = Setup floor plate depth only, P over the stacked table basis = warning. v26 (2026-11-10): overturning height = FTF + floor plate depth below the wall (levels[i+1].floorPlateDepth, ground = inputs.groundDepth); strap table from that depth; blank depth = as before. v25 (2026-11-09): post capacity = F_c′ × A (no sill bearing check on any post; FTAO plate bearing no longer fails a wall; Δ_c kept in deflection); C_b = 1.0 for l_b ≥ 6 in. v24 (2026-10-27): distribution warning dist_low_share (share < capacity share, shear D/C < 0.10); WSWH stacked 2nd-story rod arm B = Table 05-C B_stacked_in. v23 (2026-10-14): drift lateral only; Δa = δ_LRFD × T / T_LRFD (segmented + FTAO); δ(V) per wall type, no stored k
@@ -396,6 +397,7 @@ function calcAllCore(inputs) {
       const openingIssues = { ...expanded.problems };
       const allWalls = expanded.walls.map(w => {
         if (isWswh(w)) return { ...w, length: wswhWidthFt(w), openings: [] };
+        if (isFrame(w)) return { ...w, openings: [] };
         if (!isFtao(w)) return w;
         try { ftaoCapacityLbf(w, ftaoCtx(w), NAILING_TABLE[0], ftaoLoadTypes(loadType)[0]); return w; }
         catch (e) { openingIssues[w.id] = e.errors || [e.message]; return { ...w, openings: [], _openingsIgnored: true }; }
@@ -415,12 +417,13 @@ function calcAllCore(inputs) {
       // Aspect ratios (fixed per wall). FTAO piers are checked by the engine at the opening height.
       const wallARs = {};
       for (const w of allWalls) {
-        wallARs[w.id] = isFtao(w) || isWswh(w)
+        wallARs[w.id] = isFtao(w) || isWswh(w) || isFrame(w)
           ? { hOverB: null, flag: false, reductionFactor: 1, notPermitted: false }
           : checkAspectRatio(parseFloat(w.length) || 0, floorHOf(w.levelId));
       }
       // Capacity weight (plf-equivalent) for capacity-based distribution
       const capOf = (w, n, lt) => {
+        if (isFrame(w)) return 0; // frames take the story by rule (sharesAt), not by capacity
         if (isWswh(w)) return wswhCapLb(w, lt) / wswhWidthFt(w); // panel V_allow (lb) over its width
         if (isFtao(w)) {
           const len = parseFloat(w.length) || 0;
@@ -429,9 +432,15 @@ function calcAllCore(inputs) {
         return (lt === 'E' ? n.asdE : n.asdW) * wallARs[w.id].reductionFactor;
       };
 
-      const sharesAt = (walls, V, capMap, lt) => forced
-        ? walls.map(w => ({ wallId: w.id, share: (forced[lt] && forced[lt][w.id]) || 0 }))
-        : distributeByCapacity(walls, V, capMap);
+      // A moment frame at a story takes the whole story shear of the line (user 2026-12-16, A1; frames share it equally);
+      // a story without a frame: as before
+      const sharesAt = (walls, V, capMap, lt) => {
+        const fr = walls.filter(isFrame);
+        if (fr.length) return walls.map(w => ({ wallId: w.id, share: isFrame(w) ? V / fr.length : 0 }));
+        return forced
+          ? walls.map(w => ({ wallId: w.id, share: (forced[lt] && forced[lt][w.id]) || 0 }))
+          : distributeByCapacity(walls, V, capMap);
+      };
 
       // Phase 1: Iterate nailing selection until stable
       const wallNailing = {};
@@ -459,7 +468,7 @@ function calcAllCore(inputs) {
           const wMap = {}; sharesAt(wallsAtLevel, ss.wind, windCapMap, 'W').forEach(s => { wMap[s.wallId] = s.share; });
 
           for (const w of wallsAtLevel) {
-            if (w.nailingPattern || wallARs[w.id].notPermitted || isWswh(w)) continue;
+            if (w.nailingPattern || wallARs[w.id].notPermitted || isWswh(w) || isFrame(w)) continue;
             const wLen = parseFloat(w.length) || 0;
             if (wLen <= 0) continue;
             let selected;
@@ -518,6 +527,11 @@ function calcAllCore(inputs) {
         const wallResults = wallsAtLevel.map(w => {
           const sh = shareMap[w.id] || { seismic: 0, wind: 0 };
           exactShares[w.id] = sh;
+          if (isFrame(w)) {
+            const wWithH = { ...w, _floorToFloor: floorH };
+            const grav = resolveGravityAtWall(wWithH, (line.gravityLoads || {})[lvl.id], wallDLTypes, gOpts(lvl.id));
+            return frameWallResult(w, sh, grav, { floorH, otmH, dBelow, rho, rhoN, sds, loadType, lrfdHalfL, storyV: ss, omega0 });
+          }
           if (isWswh(w)) {
             const relStiffness = forced
               ? (ss.seismic > 0 ? r2(sh.seismic / ss.seismic) : ss.wind > 0 ? r2(sh.wind / ss.wind) : 0)
@@ -652,10 +666,11 @@ function calcAllCore(inputs) {
       const absorbedInto = {};
       for (const [id, i] of Object.entries(wswh)) if (i.lowerId) absorbedInto[id] = i.lowerId;
       const loadPath = resolveVerticalLoadPath({
-        levels, walls: allWalls, beams: line.beams || [], posts: line.supportPosts || [],
+        levels, walls: allWalls, beams: line.beams || [], posts: line.supportPosts || [], crossBeams: line.crossBeams || [],
         wallResultsMap, lineThickness, grade, absorbedInto, beamGravity: gdist.beamGravity, postGravity: gdist.postGravity,
         // WSWH anchors; auto holdowns / straps never below the drift-sizing floor (overrides are left alone)
         wallHardware: (w, T, override) => {
+          if (isFrame(w)) return null; // column base: by the frame designer
           if (isWswh(w)) return wswhAnchorFor(w, wswh[w.id], T, inputs);
           if (override || ancFloor[w.id] == null) return undefined;
           const t = anchorageTableOfLevel(w.levelId, lineThickness);
@@ -670,6 +685,16 @@ function calcAllCore(inputs) {
           message: 'Strong-Wall: ' + i.errors.join('; ') + ' — panel carries no shear' });
       }
 
+      // Moment frame and wood walls on one line at one story (A1): the frame takes the story; the walls get no share
+      for (const lvl of levels) {
+        const at = allWalls.filter(w => w.levelId === lvl.id);
+        const fr = at.filter(isFrame), wd = at.filter(w => !isFrame(w));
+        if (!fr.length) continue;
+        if (wd.length) loadPath.loadPathAudit.warnings.push({ type: 'frame_with_walls', elementId: fr[0].id, elementMark: fr.map(f => f.mark || f.id).join(', '), levelName: lvl.name || '',
+          message: 'Moment frame ' + fr.map(f => f.mark || f.id).join(', ') + ' takes the whole story shear of this line at ' + (lvl.name || 'this story') + '; ' + wd.map(w => w.mark || w.id).join(', ') + ' get no shear (gravity only) — move them to another line or remove them' });
+        if (fr.length > 1) loadPath.loadPathAudit.notes.push({ type: 'frames_equal', elementId: fr[0].id, elementMark: fr.map(f => f.mark || f.id).join(', '), levelName: lvl.name || '',
+          message: fr.length + ' moment frames at ' + (lvl.name || 'this story') + ' share the story shear equally (frame stiffness not modelled)' });
+      }
       // Floor plate depth deeper than the largest MSTC table (the largest table is used)
       for (const lvl of levels) {
         const si = strapSpanInfo(levels, lvl.id);
@@ -742,7 +767,9 @@ function calcAllCore(inputs) {
         wr.lrfdCapLeft = lrfdCap(wr.anchorageLeft);
         wr.lrfdCapRight = lrfdCap(wr.anchorageRight);
         wr.deflection = {};
-        if (wr.method === 'wswh') {
+        if (wr.method === 'frame') {
+          // no deflection: the frame's drift is the frame designer's (A1: it takes the story, so the story drift is its own)
+        } else if (wr.method === 'wswh') {
           const lbl = 'WSWH table Δ_LRFD × V / V_LRFD (linear)';
           if (seismic && wr.wswh.delta1.E != null) wr.deflection.E = { method: 'WSWH table', label: lbl, delta: r4(wr.wswh.delta1.E), overLrfd: !!wr.wswh.overLrfd.E };
           if (wind && alphaS > 0 && wr.wswh.delta1.W != null) wr.deflection.W = { method: 'WSWH table', label: lbl, delta: r4(alphaS * wr.wswh.delta1.W),
@@ -764,6 +791,7 @@ function calcAllCore(inputs) {
         // opt.signed: allow Vk < 0 (free split, information only; FTAO / WSWH mirrored); opt.trial: { anchorage,
         // postLeft, postRight } to try on this wall instead of its own hardware (holdown check of a zero-share wall).
         Object.defineProperty(wr, '_deltaAt', { enumerable: false, configurable: true, value: (lt, Vk, opt = {}) => {
+          if (wr.method === 'frame') return null;
           if (wr.method === 'wswh' || wr.method === 'ftao') {
             if (!Number.isFinite(Vk) || (Vk < 0 && !opt.signed)) return null;
             const one = (v) => (wr.method === 'wswh' ? wswhDeltaAt(wr.wswh, lt, v) : wr.ftao && wr.ftao._deflAt ? wr.ftao._deflAt(lt, v) : null);
@@ -781,7 +809,7 @@ function calcAllCore(inputs) {
           const share = (lt === 'E' ? wr.shareExact_1E : wr.shareExact_1W) || 0;
           const d = wr._deltaAt(lt, share);
           wr.deltaShare[lt] = d != null && share > 0 ? r4(d) : null;
-          if (wr.method !== 'wswh' && wr.method !== 'ftao') {
+          if (wr.method !== 'wswh' && wr.method !== 'ftao' && wr.method !== 'frame') {
             (wr.stiffnessDefl = wr.stiffnessDefl || {})[lt] = lt === 'E' ? wr.deflection.E || null : wallDeflection(wr, 'W', 1.0, deflCtx);
           }
         }
@@ -821,6 +849,7 @@ function calcAllCore(inputs) {
       return {
         lineId: line.id, lineName: line.name || '', perLevel,
         beamTransfers: loadPath.beamTransfers, postPaths: loadPath.postPaths,
+        ...(loadPath.crossBeamTransfers ? { crossBeamTransfers: loadPath.crossBeamTransfers } : {}),
         wallDeliveries: loadPath.wallDeliveries, comboGroups: loadPath.comboGroups,
         loadPathAudit: loadPath.loadPathAudit,
         drift, deflWarnings, depthWarnings,
@@ -969,6 +998,45 @@ function wswhWallResult(w, info, sh, c) {
   return wr;
 }
 function r0(v) { return Math.round(v); }
+
+// Wall result of a steel moment frame (design deferred), in the shape the rest of the calc / UI uses: shares as given,
+// gravity on the frame beam by statics to the columns (grav.rL / rR), column axial ± V·h / L (the wall formula with arm
+// L = bay and h = overturning height) for every combination. The Ω₀ combinations use the project Ω₀ like every other
+// element of the line (one set of combinations down the load path); the frame type's Ω₀ is reported (frame.omega0,
+// Vomega). No nailing, hardware, posts or D/C.
+function frameWallResult(w, sh, grav, c) {
+  const ft = frameTypeOf(w);
+  const L = parseFloat(w.length) || 0;
+  const tc = computeWallTC(sh.seismic, sh.wind, grav.dlTotal, L, c.floorH, c.rho, c.sds, c.loadType, {
+    omega0: c.omega0, rL: grav.rL, rR: grav.rR, live: grav.live, lrfdHalfL: c.lrfdHalfL, ...(c.dBelow > 0 ? { h: c.otmH } : {}) });
+  const wr = {
+    wallId: w.id, mark: w.mark || '', position: parseFloat(w.position) || 0, length: L,
+    method: 'frame', openingsIgnored: false,
+    hOverB: null, hOverBFlag: false, hbReductionFactor: 1, hbNotPermitted: false,
+    share_1E: r2(sh.seismic), share_1W: r2(sh.wind), shareExact_1E: sh.seismic, shareExact_1W: sh.wind,
+    relStiffness: (c.storyV.seismic > 0 ? r2(sh.seismic / c.storyV.seismic) : c.storyV.wind > 0 ? r2(sh.wind / c.storyV.wind) : 0), totalCapLen: 0,
+    unitShear_seismic: 0, unitShear_wind: 0, unitShear_ASD: 0,
+    nailing: { id: 'frame', label: frameLabel(w), sides: 0 },
+    capacity: 0, effectiveCapacity: 0, seismicCap: 0, windCap: 0, effectiveSeismicCap: 0, effectiveWindCap: 0,
+    seismicDC: 0, windDC: 0, dcRatio: 0, dcGoverning: c.loadType === 'wind' ? 'wind' : 'seismic',
+    dlWallSelf: grav.wallSelfDL, dlFromDiagram: grav.diagramDL, dlTotal: grav.dlTotal, dlRL: grav.rL, dlRR: grav.rR,
+    live: grav.live, gravRows: grav.loadRows,
+    floorH: c.floorH, ...(c.dBelow > 0 ? { floorDepthBelow: c.dBelow, otmH: c.otmH } : {}),
+    anchorageType: 'frame', anchorageLeft: null, anchorageRight: null,
+    postLeft: null, postRight: null, postRaised: { left: null, right: null },
+    ftao: null,
+    frame: {
+      type: ft.id, typeLabel: ft.label, R: ft.R, omega0: ft.omega0, Cd: ft.Cd, projectOmega0: c.omega0, bay: L, h: c.dBelow > 0 ? c.otmH : c.floorH,
+      // story shear the frame takes: 1.0 level, ASD (0.7ρE / 0.6W), Ω₀ ASD (0.7·Ω₀·E), LRFD (ρE / W)
+      V: { E: sh.seismic, W: sh.wind }, Vasd: { E: 0.7 * c.rhoN * sh.seismic, W: 0.6 * sh.wind }, Vomega: { asd: 0.7 * ft.omega0 * sh.seismic, lrfd: ft.omega0 * sh.seismic },
+      Vlrfd: { E: c.rhoN * sh.seismic, W: sh.wind },
+      approx: 'column axial from V·h / L — pinned-base single-bay estimate (approximate)',
+    },
+    ...tc,
+  };
+  computeHardwareDC(wr);
+  return wr;
+}
 
 export const DISTRIBUTION_METHODS = [
   { id: 'capacity', label: 'Wall capacity (SDPWS 4.3.3.4.1)' },
@@ -1175,6 +1243,7 @@ function solveDistribution(line, inputs, levels, runLine) {
         const V = lt === 'E' ? ss.seismic : ss.wind;
         const active = pl.walls.filter(w => !w.hbNotPermitted);
         pl.walls.forEach(w => { next[lt][w.wallId] = w.hbNotPermitted ? 0 : cur(w, lt); });
+        if (pl.walls.some(w => w.method === 'frame')) continue; // the frame takes the story (A1)
         if (!(V > 0) || !active.length) continue;
         const fns = active.map(w => (Vk) => (w._deltaAt ? w._deltaAt(lt, Vk) : null));
         if (fns.some(f => f(0) == null || f(V) == null)) { kept.add(pl.levelName || pl.levelId); continue; }
@@ -1364,6 +1433,8 @@ function storyDrift(perLevel, inputs, { seismic, wind, alphaS }) {
       return d && (!best || d.delta > best.delta) ? { delta: d.delta, mark: w.mark, wallId: w.wallId } : best;
     }, null);
     const row = { levelId: pl.levelId, levelName: pl.levelName, hsx };
+    const frames = pl.walls.filter(w => w.method === 'frame');
+    if (frames.length) { row.frameDeferred = frames.map(w => w.mark).join(', '); rows.push(row); continue; } // drift by the frame designer
     if (seismic) {
       const m = maxOf('E');
       row.seismic = m ? { deltaXE: m.delta, wallMark: m.mark, wallId: m.wallId } : null;

@@ -38,6 +38,7 @@ export function swdExtract(def) {
         walls: (ln.walls || []).map(w => ({
           id: w.id, mark: w.mark || '', levelId: w.levelId, position: num(w.position),
           length: isWswh(w) ? wswhWidthFt(w) : num(w.length), type: w.systemType || 'segmented',
+          ...(w.systemType === 'smf' ? { frameType: w.frameType || 'SMF' } : {}), // steel moment frame (user 2026-12-16)
           endsAtFloor: w.endsAtFloor === true, // ticked on a mixed line (SWD step 4)
         })),
       })),
@@ -108,7 +109,7 @@ export function linkedWalls(inputs, plan, swd) {
         // them as one line across their grids (tdBasicShear.lineGroups); a wall left out keeps its own line
         const grp = groups.find(gr => (gr.lineIds || []).includes(ln.id) && !(gr.exclude || []).includes(w.id));
         out.walls.push({ id: 'swd:' + w.id, line: grp ? grp.name : ln.name, mark: w.mark, gridId: grid.id, from: String(origin + w.position), to: String(origin + w.position + w.length),
-          linked: true, swdLineId: ln.id, swdDirId: d.id, type: w.type, swdGroup: grp ? grp.id : null });
+          linked: true, swdLineId: ln.id, swdDirId: d.id, type: w.type, swdGroup: grp ? grp.id : null, ...(w.frameType ? { frameType: w.frameType } : {}) });
         const a = origin + w.position, b = a + w.length;
         if (!bands.some(([lo, hi]) => a >= lo - LENGTH_TOL && b <= hi + LENGTH_TOL))
           out.issues.push({ code: 'link-wall-sheathing', warn: true, msg: `Wall ${w.mark} (line ${ln.name}) at ${grid.axis === 'x' ? 'y' : 'x'} ${r2(a)}–${r2(b)} is not on the sheathing of grid ${grid.name} at this level (${bands.length ? bands.map(([lo, hi]) => r2(lo) + '–' + r2(hi)).join(', ') : 'grid off the plan'}). Check the line start${fromSwd ? ' (Shear Wall Design line header)' : ' / origin'} and the wall position.` });
@@ -130,6 +131,11 @@ export function linkedWalls(inputs, plan, swd) {
     }
     if (bad.length) out.issues.push({ code: 'grid-mismatch', warn: true, msg: `Grid${bad.length > 1 ? 's' : ''} ${bad.join(', ')} ${bad.length > 1 ? 'are' : 'is'} not where the linked Shear Wall Design item has ${bad.length > 1 ? 'them' : 'it'} (its copy of the plan grids). Update the grids in Shear Wall Design (Loading → Plan grids), or make the grids of the Diaphragm Analysis items of all levels the same.` });
   }
+  // steel moment frames at this level (user 2026-12-16, plan C item 8): DA's F_x comes from ELF / Base Shear, whose R / Ω₀
+  // belong to the building's system; a frame of another system in the same direction may change them — note only
+  const frames = out.walls.filter(w => w.type === 'smf');
+  if (frames.length) out.issues.push({ code: 'link-frame', warn: true, info: true,
+    msg: `Moment frame${frames.length > 1 ? 's' : ''} ${frames.map(w => w.mark + ' (' + (w.frameType || 'SMF') + ', line ' + w.line + ')').join(', ')} from Shear Wall Design: each takes the whole force of its line at this level (walls beside it get none), and its collector unloads along the bay like a wall. The loads here use F_x from ELF / Seismic Base Shear — check the building R / Ω₀ / C_d for a combination of systems in this direction (ASCE 7-22 Table 12.2-1: SMF R 8, IMF 4.5, OMF 3.5); the tool does not change them.` });
   // two SWD lines on one grid must not overlap (each takes the force of its own stretch)
   const placed = out.lines.filter(l => l.grid);
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
@@ -313,6 +319,15 @@ export function swdWallShares(swd, levelId, lineForces, groups = [], opts = {}) 
       // SWD cannot design at its trial share returns null, which the solver would read as an infinitely stiff wall taking
       // the whole group (bug 0, user test 26998 2026-11-09: Roof 2/3, SW-65 took 22.8 k, SW-35 0). Otherwise this round is
       // split by capacity (warning swd-group-defl); the next round tries equal δ again with the new forces.
+      // a moment frame in the group (user 2026-12-16, C1): the frames take the whole group force (equally), the walls none —
+      // the same rule SWD uses on a line
+      const fr = gw.filter(w => w.method === 'frame');
+      if (fr.length) {
+        for (const w of gw) weights['swd:' + w.wallId] = w.method === 'frame' ? 1 / fr.length : 0;
+        entry.frames = fr.map(w => w.mark);
+        entry[lt] = { weights, above };
+        continue;
+      }
       const hasDelta = w => typeof w._deltaAt === 'function' && [0, carried / 2, carried].every(v => Number.isFinite(w._deltaAt(lt, v)));
       if (method === 'deflection' && carried > 0 && gw.length && gw.every(hasDelta)) {
         try {

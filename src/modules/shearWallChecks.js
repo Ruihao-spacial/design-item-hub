@@ -154,8 +154,21 @@ export function lineChecks(line, res, ctx) {
     for (const n of dist.noted || []) g3.notes.push(n.mark + ' (' + n.levelName + '): ' + (n.zeroShare ? 'takes no story shear — δ at zero own share ' + n.delta0.toFixed(3) + ' in ≥ story δ ' + n.storyDelta.toFixed(3) + ' in; see the distribution warnings (holdown check, walls carrying more than designed).'
       : 'δ(0)/δ* = ' + n.fromAboveRatio.toFixed(2) + ' > ' + dist.fromAboveLimit + ' — most of its deflection comes from the forces of the walls above; a larger holdown / strap reduces it.'));
     if (dist.note) g3.notes.push(dist.note);
-  } else {
+  }
+  // a story with a moment frame (user 2026-12-16, A1): the frames take the story shear (equally), every other wall 0
+  const frameStory = (pl) => pl.walls.some(w => w.method === 'frame');
+  for (const pl of res.perLevel) {
+    if (!frameStory(pl)) continue;
+    const nf = pl.walls.filter(w => w.method === 'frame').length;
+    for (const lt of lats) {
+      const V = lt === 'E' ? pl.storyShear_1E : pl.storyShear_1W;
+      for (const w of pl.walls) compare(g3, w.mark + ' (' + pl.levelName + ')', w.method === 'frame' ? V / nf : 0, (lt === 'E' ? w.shareExact_1E : w.shareExact_1W) || 0,
+        { case: CASE_KEY[lt], detail: w.method === 'frame' ? 'moment frame takes the story (V / ' + nf + ')' : 'wall beside a moment frame: 0' });
+    }
+  }
+  if (dist.method !== 'deflection') {
     for (const pl of res.perLevel) {
+      if (frameStory(pl)) continue;
       for (const lt of lats) {
         const tot = pl.walls.reduce((a, w) => a + ((w.capWeight || {})[lt] || 0), 0);
         if (!(tot > 0)) continue;
@@ -297,6 +310,16 @@ export function lineChecks(line, res, ctx) {
       const s = bt && bt.loads.find(x => x.sourceId === srcId && x.label === srcLabel);
       return s ? (s.map[key] || 0) : null;
     }
+    if (rec.type === 'frame_beam') {
+      const rw = byId[rec.id];
+      const got = rw && (rw.injections || []).filter(x => x.id === srcId && x.label === srcLabel);
+      return got && got.length ? got.reduce((a, x) => a + ((x.map && x.map[key]) || 0), 0) : null;
+    }
+    if (rec.type === 'cross_beam') {
+      const xb = (res.crossBeamTransfers || []).find(b => b.crossBeamId === rec.id);
+      const s = xb && xb.loads.find(x => x.sourceId === srcId && x.label === srcLabel);
+      return s ? (s.map[key] || 0) : null;
+    }
     return undefined; // foundation / excluded / WSWH stack: nothing to match
   };
   const checkReceipt = (where, rec, srcId, srcLabel, sent, key) => {
@@ -336,6 +359,12 @@ export function lineChecks(line, res, ctx) {
       bt.supports.forEach((s, j) => checkReceipt(bt.mark + (j === 0 ? ' L' : ' R') + ' support received', s.receiver, bt.beamId, bt.mark + (j === 0 ? ' L' : ' R'), s.perCombo[key] || 0, key));
     }
   }
+  for (const xb of res.crossBeamTransfers || []) {
+    for (const [, key] of caseKeys) {
+      const sum = xb.loads.reduce((a, ld) => a + ((ld.map && ld.map[key]) || 0), 0);
+      compare(g7, xb.mark + ' total = Σ loads', sum, (xb.perCombo || {})[key] || 0, { case: key });
+    }
+  }
   out.push(g7);
 
   // Forces at the base and the excluded ones, per combo key: [{ x, map, excluded, what }]
@@ -350,17 +379,20 @@ export function lineChecks(line, res, ctx) {
     bt.supports.forEach((s, j) => baseForces.push({ x: s.position, map: s.perCombo, type: s.receiver.type, what: bt.mark + (j === 0 ? ' L' : ' R') + ' support' }));
   }
   const atBase = baseForces.filter(f => f.type === 'foundation');
+  // perpendicular beams (user 2026-12-16): the path ends there — counted with the base, named in the detail
+  const onCross = baseForces.filter(f => f.type === 'cross_beam');
   const excluded = baseForces.filter(f => EXCLUDED.includes(f.type));
 
   // G8 — global vertical equilibrium per load case
   const g8 = newCheck('G8');
   for (const [c, key] of caseKeys) {
     const base = atBase.reduce((a, f) => a + (f.map[key] || 0), 0);
+    const xb = onCross.reduce((a, f) => a + (f.map[key] || 0), 0);
     let ex = excluded.reduce((a, f) => a + (f.map[key] || 0), 0);
     if (CASES.includes(c)) for (const n of notes) if (n.type === 'gravity_unsupported' && n.g) ex += n.g[c] || 0;
     const exp = CASES.includes(c) ? applied[c] : 0;
-    if (!(Math.abs(exp) > 1e-9) && !(Math.abs(base) + Math.abs(ex) > 1e-9)) continue;
-    compare(g8, 'Line total', exp, base + ex, { case: key, detail: 'foundation ' + r4(base) + ' + excluded ' + r4(ex), abs: 0.05 });
+    if (!(Math.abs(exp) > 1e-9) && !(Math.abs(base) + Math.abs(ex) + Math.abs(xb) > 1e-9)) continue;
+    compare(g8, 'Line total', exp, base + xb + ex, { case: key, detail: 'foundation ' + r4(base) + (onCross.length ? ' + perpendicular beams ' + r4(xb) : '') + ' + excluded ' + r4(ex), abs: 0.05 });
   }
   excluded.forEach(f => { if (caseKeys.some(([, k]) => Math.abs(f.map[k] || 0) > 1e-9)) g8.notes.push('Excluded (see the load path audit): ' + f.what + ' → ' + f.type); });
   out.push(g8);
@@ -379,7 +411,7 @@ export function lineChecks(line, res, ctx) {
       return w.otmH ?? floorH(pl.levelId);
     };
     for (const pl of res.perLevel) expected += pl.walls.reduce((a, w) => a + ((lt === 'E' ? w.shareExact_1E : w.shareExact_1W) || 0) * hOf(w, pl), 0);
-    const actual = [...atBase, ...excluded].reduce((a, f) => a + (f.map[key] || 0) * f.x, 0);
+    const actual = [...atBase, ...onCross, ...excluded].reduce((a, f) => a + (f.map[key] || 0) * f.x, 0);
     // Single WSWH panels: couple V·H_e over the arm B, delivered at the panel ends (width) — list the difference.
     // A stacked pair is checked exactly (its base moment uses the story heights, calc v27).
     let adj = 0, armFix = 0;
@@ -407,7 +439,7 @@ export function lineChecks(line, res, ctx) {
   const thickness = line.wallThickness || inputs.wallThickness || '4';
   const asdKeys = comboKeys.filter(k => sample && sample.w.combos[k].group === 'asd');
   for (const { w, pl } of walls) {
-    if (!w.combos) continue;
+    if (!w.combos || w.method === 'frame') continue; // moment frame: no hardware (design deferred)
     const where = w.mark + ' (' + pl.levelName + ')';
     const src = w.accumPerCombo || w.combos;
     const env = { tL: 0, tR: 0, cL: 0, cR: 0 };
@@ -448,7 +480,7 @@ export function lineChecks(line, res, ctx) {
   const NAILING_TABLE = nailingTable((walls.find(x => x.w.woodGroup) || { w: {} }).w.woodGroup); // the project's framing group table
   const need = (loadType === 'both' ? ['E', 'W'] : loadType === 'wind' ? ['W'] : ['E']);
   for (const { w, pl } of walls) {
-    if (w.method === 'wswh' || w.method === 'ftao' || w.hbNotPermitted || !(w.length > 0)) continue;
+    if (w.method === 'wswh' || w.method === 'ftao' || w.method === 'frame' || w.hbNotPermitted || !(w.length > 0)) continue;
     const where = w.mark + ' (' + pl.levelName + ')';
     const n = NAILING_TABLE.find(x => x.id === (w.nailing && w.nailing.id));
     if (!n) continue;

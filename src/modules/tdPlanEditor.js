@@ -693,7 +693,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
   // walls
   for (const w of shown(state, 'walls') ? plan.walls : []) {
     if (!w.axis || !fin(w.from) || !fin(w.to)) continue;
-    const col = isSel('wall', w.id) ? C.sel : bad.has(w.id) ? C.err : w.linked ? C.wallLinked : C.wall;
+    const col = isSel('wall', w.id) ? C.sel : bad.has(w.id) ? C.err : w.type === 'smf' ? '#0369a1' : w.linked ? C.wallLinked : C.wall;
     const [x1, y1, x2, y2] = w.axis === 'x' ? [v.sx(w.at), v.sy(w.from), v.sx(w.at), v.sy(w.to)] : [v.sx(w.from), v.sy(w.at), v.sx(w.to), v.sy(w.at)];
     const lx = (x1 + x2) / 2 + (w.axis === 'x' ? -12 : 0), ly = (y1 + y2) / 2 + (w.axis === 'x' ? 0 : -8);
     const on = isSel('wall', w.id);
@@ -701,7 +701,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
       // selected (user 2026-11-05): a wide halo so the wall is easy to find on the plan
       on ? svg('line', { x1, y1, x2, y2, stroke: C.sel, 'stroke-width': 18, 'stroke-opacity': 0.25, 'stroke-linecap': 'round', 'data-selhalo': '1' }) : null,
       svg('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': on ? 8 : 6, 'stroke-linecap': 'butt' }),
-      text(lx, ly, (w.mark || '') + (w.type && w.type !== 'segmented' ? ' ' + w.type.toUpperCase() : ''), { fill: col, 'font-size': on ? 12 : 10, 'font-weight': on ? 700 : null, transform: w.axis === 'x' ? `rotate(-90 ${lx} ${ly})` : null })));
+      text(lx, ly, (w.mark || '') + (w.type === 'smf' ? ' ' + (w.frameType || 'SMF') + ' frame' : w.type && w.type !== 'segmented' ? ' ' + w.type.toUpperCase() : ''), { fill: col, 'font-size': on ? 12 : 10, 'font-weight': on ? 700 : null, transform: w.axis === 'x' ? `rotate(-90 ${lx} ${ly})` : null })));
   }
 
   // walls of the story above (step 5): dashed, beside their grid; amber = ends at this floor (its force goes into this
@@ -1467,7 +1467,7 @@ function wallsPanel(box, inputs, plan, state, refresh, select, wallsLinked) {
     const lt = el('table', { className: 'dynamic-table' });
     lt.appendChild(el('tr', null, el('th', null, 'Mark'), el('th', null, 'Line'), el('th', null, 'Type'), el('th', null, 'From'), el('th', null, 'To')));
     plan.walls.forEach(w => lt.appendChild(el('tr', { 'data-selrow': 'wall:' + w.id, style: { ...(rowStyle(state, 'wall', w.id) || {}), cursor: 'pointer' }, onClick: select('wall', w.id), onFocusin: focusSel('wall', w.id) },
-      el('td', null, w.mark), el('td', null, w.line), el('td', { style: small }, w.type || 'segmented'), el('td', { className: 'mono' }, fmt(w.from)), el('td', { className: 'mono' }, fmt(w.to)))));
+      el('td', null, w.mark), el('td', null, w.line), el('td', { style: small }, w.type === 'smf' ? 'moment frame (' + (w.frameType || 'SMF') + ', design deferred)' : w.type || 'segmented'), el('td', { className: 'mono' }, fmt(w.from)), el('td', { className: 'mono' }, fmt(w.to)))));
     box.appendChild(section('Shear walls (from Shear Wall Design, read-only)', plan.walls.length ? el('div', { className: 'table-scroll' }, lt)
       : el('p', { style: small }, 'No wall of this level is placed yet — check the level name, direction mapping and line names (Setup).')));
     const ab = plan.wallsAbove || [];

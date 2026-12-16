@@ -1134,6 +1134,7 @@ export const shearWallDesign = {
             ...wallSystemDefaults(),
             systemType: sw.systemType || 'sheathed', wswhWidth: sw.wswhWidth || '18', wswhJoist: sw.wswhJoist || '12',
             wswhFloorDepth: sw.wswhFloorDepth || '12',
+            ...(sw.systemType === 'smf' ? { frameType: sw.frameType || 'SMF' } : {}), // moment frame copied as a frame
             // a WSWH copied to an upper story becomes the 2nd-story panel of a stack
             wswhCondition: toId === inputs.levels[inputs.levels.length - 1].id ? (sw.wswhCondition === 'stackedUpper' ? 'concrete' : sw.wswhCondition || 'concrete') : 'stackedUpper',
           });
@@ -1376,9 +1377,18 @@ export const shearWallDesign = {
         if (stRows.length) sections.push({ title: T('WSWH two-story stack (base moment)'), table: { headers: WSWH_STACK_HEADERS, rows: stRows } });
         sections.push({ title: T('Strong-Wall notes'), text: wswhNoteLines(ln).join('\n') });
       }
+      const mfRows = frameRows(ln);
+      if (mfRows.length) {
+        sections.push({ title: T('Moment frames — design deferred (forces for the frame designer)'), table: { headers: MF_HEADERS, rows: mfRows.map(r => r.map(subMarkup)), colWidths: [0.07, 0.1, 0.08, 0.09, 0.1, 0.11, 0.1, 0.1, 0.1, 0.15] } });
+        sections.push({ title: T('Moment frame note'), text: FRAME_NOTE });
+      }
       // 4. posts & beams
       const pb = postsBeamsRows(ln);
       if (pb.length) sections.push({ title: T('Isolated posts and beam supports (ASD envelope, governing LC#)'), table: { headers: POSTS_BEAMS_HEADERS, rows: P(pb), colWidths: [0.16, 0.08, 0.06, 0.12, 0.12, 0.14, 0.14, 0.18] } });
+      // perpendicular beams (user 2026-12-16): in the Summary too — the beam designer needs these loads
+      if (ln.crossBeamTransfers && ln.crossBeamTransfers.length) {
+        sections.push({ title: T('Perpendicular beams — beam design deferred (loads that land on them; size the beam separately)'), table: { headers: XB_HEADERS, rows: crossBeamRows(ln).map(r => r.map(subMarkup)), colWidths: [0.13, 0.09, 0.06, 0.24, 0.11, 0.11, 0.14, 0.12] } });
+      }
       const audit = ln.loadPathAudit || { warnings: [], notes: [] };
       const nc = notCarriedSummary(audit.notes);
       const auditRows = audit.warnings.map(w => [w.elementMark + ' (' + w.levelName + ')', { t: w.message, color: DC_RGB.fail }])
@@ -1536,6 +1546,7 @@ function lineStats(ln) {
     for (const w of pl.walls) {
       walls++;
       maxDC = Math.max(maxDC, w.dcRatio || 0);
+      if (w.method === 'frame') continue; // design deferred: neither OK nor NG here
       if (wallFails(w) || !(w.anchorageLeft && w.anchorageRight && w.postLeft && w.postRight)) failing++;
       else if (w.hOverBFlag) warned++;
     }
@@ -1625,6 +1636,7 @@ const emptyNote = (text) => el('div', { style: { fontSize: '0.85rem', color: 'va
 // What sizes a wall's sheathing nailing: strength (lightest pattern carrying the shear), drift (raised until the
 // story drift passes), manual (override), or the panel / engine for WSWH
 export function sheathingGovernsText(w) {
+  if (w.method === 'frame') return 'Moment frame (deferred)';
   if (w.method === 'wswh') return famOf(w) + ' panel';
   if (w.nailingBasis === 'manual') return 'Manual';
   if (w.nailingBasis === 'drift') return 'Drift (strength: ' + ((w.strengthNailing && w.strengthNailing.label) || '?') + ')';
@@ -1643,6 +1655,11 @@ export function wallScheduleRows(pl) {
     const hw = (a, dc, side) => (a ? dcCell(a.id + (dc != null ? ' (' + dc.toFixed(2) + ')' : '') + (ancDrift(side) ? ' drift' : ''), dc) : OVER());
     const post = (pp, dc) => (pp ? dcCell(pp.postLabel + (dc != null ? ' (' + dc.toFixed(2) + ')' : ''), dc) : OVER());
     const [tL, tR, cL, cR] = hwT(w);
+    if (w.method === 'frame') {
+      const na = '— (frame)';
+      return [w.mark + ' (' + w.frame.type + ')', pl.levelName, 'Steel moment frame — design deferred', sheathingGovernsText(w), 'V ' + f2(w.share_1E) + ' k E / ' + f2(w.share_1W) + ' k W',
+        f2(tL) + ' / ' + f2(tR), f2(cL) + ' / ' + f2(cR), na, na, na, na, 'DEFERRED'];
+    }
     const isPanel = w.method === 'wswh';
     const nail = isPanel ? (w.nailing ? w.nailing.label : famOf(w)) + ' — ' + f0(w.wswh.Vcap[lt]) + ' lb'
       : (w.nailing ? w.nailing.label : '?') + (w.effectiveCapacity != null ? ' — ' + w.effectiveCapacity.toFixed(0) + ' plf' : '');
@@ -1680,8 +1697,30 @@ function lineTabWalls(ln, dirOut, state) {
     box.appendChild(simpleTable(OT_SUMMARY_HEADERS, overturningSummaryRows(pl), []));
   }
   if (ln.perLevel.some(pl => pl.walls.some(w => w.method === 'wswh'))) box.appendChild(wswhSection(ln));
+  const mf = frameRows(ln);
+  if (mf.length) {
+    box.appendChild(subHead('Moment frames — design deferred (forces for the frame designer)'));
+    box.appendChild(simpleTable(MF_HEADERS, mf, [4, 5, 6, 7, 8]));
+    box.appendChild(el('div', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', marginBottom: '0.5rem', lineHeight: '1.5' } }, FRAME_NOTE));
+  }
   return box;
 }
+
+// Moment frames of a line (user 2026-12-16): design deferred — the forces for the frame designer. Column forces = the
+// frame's end forces (gravity by statics ± V·h / L, approximate) incl. loads landing on it from above; ASD envelope and Ω₀ ASD.
+export const MF_HEADERS = ['Frame', 'Type (R / Ω_{0} / C_{d})', 'Story', 'Columns at (ft)', 'V 1.0E / 1.0W (k)', 'V ASD 0.7ρE / 0.6W (k)', 'V Ω_{0} ASD 0.7Ω_{0}E (k)', 'Col. L T / C (k)', 'Col. R T / C (k)', 'Col. Ω_{0} ASD L / R T / C (k)'];
+export function frameRows(ln) {
+  const rows = [];
+  for (const pl of ln.perLevel) for (const w of pl.walls) {
+    if (w.method !== 'frame') continue;
+    const f = w.frame, [tL, tR, cL, cR] = hwT(w), o = (w.omega && w.omega.asd) || {};
+    rows.push([w.mark, f.type + ' (' + f.R + ' / ' + f.omega0 + ' / ' + f.Cd + ')', pl.levelName, f2(w.position) + ' / ' + f2(w.position + w.length),
+      f2(f.V.E) + ' / ' + f2(f.V.W), f2(f.Vasd.E) + ' / ' + f2(f.Vasd.W), f2(f.Vomega.asd),
+      f2(tL) + ' / ' + f2(cL), f2(tR) + ' / ' + f2(cR), f2(o.tL || 0) + ' / ' + f2(o.cL || 0) + ' · ' + f2(o.tR || 0) + ' / ' + f2(o.cR || 0)]);
+  }
+  return rows;
+}
+export const FRAME_NOTE = 'Moment frames — design deferred: each takes the whole story shear of its line at its story (walls beside it get none); column forces = gravity on the frame beam by statics ± V·h / L (pinned-base single-bay estimate, approximate), incl. walls / posts landing on the frame beam; the Ω₀ combinations use the project Ω₀ (V Ω₀ uses the frame type Ω₀). Frame members, connections, base and drift by the frame designer. R / Ω₀ / C_d = ASCE 7-22 Table 12.2-1 (information only — check the building R / Ω₀ / C_d for a combination of systems).';
 
 // Strong-Wall panels of a line: panel table, stacked base check, notes
 function wswhSection(ln) {
@@ -1701,7 +1740,7 @@ function wswhSection(ln) {
 
 // === Distribution of the story shear to the walls ===
 const LT_NAME = { E: '1.0E (seismic)', W: '1.0W (wind)' };
-const wallTypeOf = (w) => (w.method === 'wswh' ? famOf(w) : w.method === 'ftao' ? 'FTAO' : 'Segmented');
+const wallTypeOf = (w) => (w.method === 'frame' ? 'Moment frame (' + w.frame.type + ')' : w.method === 'wswh' ? famOf(w) : w.method === 'ftao' ? 'FTAO' : 'Segmented');
 const loadTypesOf = (ln) => ['E', 'W'].filter(lt => ln.perLevel.some(pl => (lt === 'E' ? pl.storyShear_1E : pl.storyShear_1W) > 0));
 const shareOf = (w, lt) => (lt === 'E' ? w.shareExact_1E : w.shareExact_1W) || 0;
 
@@ -1717,6 +1756,8 @@ export function capacityDistRows(pl, lt) {
     const wt = (w.capWeight || {})[lt] || 0;
     let basis;
     if (w.hbNotPermitted) basis = 'h/b ' + w.hOverB + ' > 3.5 — not a shear wall';
+    else if (w.method === 'frame') basis = 'moment frame — takes the whole story (rule)';
+    else if (pl.walls.some(x => x.method === 'frame')) basis = 'beside a moment frame — no share';
     else if (w.method === 'wswh') basis = w.wswh.ok ? (w.wswh.role === 'stackedLower' ? 'V₀ ' : 'V_allow ') + f0(w.wswh.Vcap[lt]) + ' lb (' + w.wswh.evalModel + ')' : 'not tabulated — no shear';
     else if (w.method === 'ftao') basis = 'FTAO engine V_cap,ASD, ' + (w.nailing ? w.nailing.label : '');
     else {
@@ -1734,6 +1775,7 @@ export const DEFL_DIST_HEADERS = ['Wall', 'Type', 'δ at its share — SDPWS Eq.
 // Stiffness basis of a wall for the deflection method
 function stiffnessBasis(w, lt) {
   if (w.hbNotPermitted) return 'not a shear wall';
+  if (w.method === 'frame') return 'moment frame — takes the whole story (not in the equal-δ split)';
   if (w.method === 'wswh') return w.wswh.ok ? 'WSWH table: δ(V) = Δ_LRFD ' + f2(w.wswh.DcapL[lt]) + ' in × V / V_LRFD ' + f0(w.wswh.VcapL[lt]) + ' lb'
     + (w.wswh.role === 'stackedLower' ? ' (stacked base: × M / M_allow,LRFD, upper panel held)' : '') : 'not tabulated';
   if (w.method === 'ftao') return 'FTAO engine: δ(V) = SDPWS Eq. 4.3-1 over the APA T555 pier cases (average), 1.0 level';
@@ -1900,7 +1942,7 @@ export function postsBeamsRows(ln) {
   const combos = lineCombos(ln), rows = [];
   const hd = (item) => {
     const r = item.receiver;
-    if (!r || !['beam', 'post', 'wall_end', 'foundation'].includes(r.type)) return '— (no connection)';
+    if (!r || !['beam', 'cross_beam', 'post', 'wall_end', 'foundation'].includes(r.type)) return '— (no connection)';
     return item.anchorage ? dcCell(item.anchorage.id + (item.anchorageDC != null ? ' (' + item.anchorageDC.toFixed(2) + ')' : ''), item.anchorageDC) : OVER();
   };
   for (const pp of ln.postPaths || []) {
@@ -1977,6 +2019,11 @@ function lineTabPostsBeams(ln) {
       det.appendChild(detailTable(t.headers, t.rows));
     }
     box.appendChild(det);
+  }
+  if (ln.crossBeamTransfers && ln.crossBeamTransfers.length) {
+    any = true;
+    box.appendChild(subHead('Perpendicular beams — loads that land on them (beam design deferred; ASD envelope, governing LC#, Ω₀ ASD and LRFD)'));
+    box.appendChild(simpleTable(XB_HEADERS, crossBeamRows(ln), [2, 4, 5]));
   }
   if (!any) box.appendChild(emptyNote('No isolated posts or beams, and every wall end lands on the foundation or on an aligned wall end below — nothing to show here.'));
   return box;
@@ -2059,6 +2106,7 @@ export function driftSummaryRows(ln) {
   const rows = [];
   for (const r of d.rows) {
     const steps = log.filter(l => l.levelName === r.levelName).map(l => l.detail);
+    if (r.frameDeferred) { rows.push([r.levelName, f2(r.hsx), r.frameDeferred, '—', '—', '—', '—', 'moment frame: drift by the frame designer', '—']); continue; }
     if (r.seismic) {
       const sx = r.seismic, ratio = sx.allowable > 0 ? sx.deltaX / sx.allowable : null;
       rows.push([r.levelName + ' (seismic)', f2(r.hsx), sx.wallMark, f3(sx.deltaXE), f3(sx.deltaX), sx.allowable != null ? f3(sx.allowable) : '—',
@@ -2803,7 +2851,7 @@ const POST_HEADERS = ['Post', 'Story', 'Pos (ft)', 'ΣT (k)', 'ΣC (k)', 'Base H
 
 function fmtConnection(item) {
   const r = item.receiver;
-  if (!r || !['beam', 'post', 'wall_end', 'foundation'].includes(r.type)) return '—';
+  if (!r || !['beam', 'cross_beam', 'post', 'wall_end', 'foundation'].includes(r.type)) return '—';
   if (!item.anchorage) return 'OVER';
   return item.anchorage.id + (item.anchorageDC != null ? ' (' + item.anchorageDC.toFixed(2) + ')' : '');
 }
@@ -2811,7 +2859,20 @@ function fmtConnection(item) {
 function fmtReceiver(r) {
   if (!r) return '—';
   if (r.type === 'reported') return 'Reaction only (design externally)';
+  if (r.type === 'cross_beam') return r.label + ' (perpendicular beam)';
   return r.label;
+}
+
+// Perpendicular beams (user 2026-12-16): what lands on each, ASD envelope with the governing LC#, Ω₀ ASD and LRFD
+// envelopes — for the beam designer (beam design deferred). + = down (C), − = up (T).
+export const XB_HEADERS = ['Perp. beam', 'Under story', 'x (ft)', 'Loads landing on it', 'T (k) — LC', 'C (k) — LC', 'Ω_{0} ASD T / C (k)', 'LRFD T / C (k)'];
+export function crossBeamRows(ln) {
+  const combos = lineCombos(ln);
+  return (ln.crossBeamTransfers || []).map(xb => {
+    const e = asdEnvelope(xb.perCombo, combos);
+    return [xb.label, xb.levelName, xb.position.toFixed(2), xb.loads.length ? xb.loads.map(ld => ld.label).join(', ') : 'nothing lands on it',
+      f2(e.T) + ' — ' + e.tLC, f2(e.C) + ' — ' + e.cLC, f2(xb.omega.asd.T) + ' / ' + f2(xb.omega.asd.C) + (xb.omegaGoverns ? ' Ω_{0}' : ''), f2(xb.lrfd.T) + ' / ' + f2(xb.lrfd.C)];
+  });
 }
 
 function beamSupportRows(ln) {

@@ -65,7 +65,7 @@ function memberFigure(plan, L, acts, title) {
 function lineTable(cs) {
   const kc = comboFactor(cs.kind, 'ASD'), u = cs.kind === 'E' ? 'E' : 'W';
   const rows = [...cs.lines].sort((a, b) => a.at - b.at).map(ln => [ln.name, f0(ln.P), f0(kc * ln.P),
-    ln.into ? 'into ' + ln.into.join(', ') : (ln.walls || []).map(w => (w.mark || 'wall') + ' ' + f0(w.share) + ' / ' + f0(kc * w.share) + ' lb · ' + f1(kc * w.v) + ' plf').join('; ') || (ln.noWall ? 'no wall' : '—')]);
+    ln.into ? 'into ' + ln.into.join(', ') : (ln.walls || []).map(w => (w.mark || 'wall') + ' ' + f0(w.share) + ' / ' + f0(kc * w.share) + ' lb · ' + (w.frame ? 'moment frame (V only)' : f1(kc * w.v) + ' plf')).join('; ') || (ln.noWall ? 'no wall' : '—')]);
   const total = cs.lines.reduce((t, l) => t + l.P, 0);
   rows.push(['Σ', f0(total), f0(kc * total), '']);
   return { headers: ['Line', 'Force 1.0' + u + ' (lb)', 'ASD ' + fk(kc) + u + ' (lb)', 'Walls: share 1.0 / ASD (lb) · v ASD (plf)'], rows, colWidths: [0.1, 0.14, 0.14, 0.62] };

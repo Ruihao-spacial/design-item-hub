@@ -8,9 +8,12 @@ import { gravityValue } from './shearWallCombos.js';
 // Floor line i = bottom of story levels[i]. Beams with levelId = story i sit on floor line i
 // and carry story i walls/posts. A post with levelId = story i spans story i floor-to-floor.
 //
-// Receiver at a floor line (first match): beam spanning x → foundation (bottom story) →
+// Receiver at a floor line (first match): beam spanning x → perpendicular beam at x → foundation (bottom story) →
 // post in the story below at x → wall end below at x (either end of any wall) →
 // mid-wall below (needs a post: warning, no transfer) → nothing (warning).
+// Perpendicular beams (ctx.crossBeams, user 2026-12-16) also take the Point supports of transfer beams at x. What lands
+// on one stops there: point loads per LC# reported (crossBeamTransfers, beam design deferred). A line without
+// perpendicular beams follows the old chain exactly and its result has no crossBeamTransfers key.
 
 const TOL = 0.1;
 
@@ -45,6 +48,7 @@ function endEnvelope(accum, comboGroups, group) {
 
 export function resolveVerticalLoadPath(ctx) {
   const { levels, walls, beams, posts, wallResultsMap, lineThickness, grade } = ctx;
+  const crossBeams = ctx.crossBeams || [];
   const group = (grade && grade.group) || 'dfsp'; // framing group of the hardware tables
   // absorbedInto: stacked WSWH 2nd-story panel id → the panel below, whose base moment check already includes it
   const absorbedInto = ctx.absorbedInto || {};
@@ -71,6 +75,8 @@ export function resolveVerticalLoadPath(ctx) {
   posts.forEach(p => { postState[p.id] = { load: zeroMap(comboKeys), sources: [] }; });
   const beamLoads = {};  // beamId → [{ x, map, source }]
   beams.forEach(b => { beamLoads[b.id] = []; });
+  const crossLoads = {}; // crossBeamId → [{ x, map, source }]
+  crossBeams.forEach(c => { crossLoads[c.id] = []; });
 
   // Gravity loads on top of beams and posts (ctx.beamGravity / postGravity from shearWallGravity.js),
   // per combo from the combo factors on D / L / Lr (+ = compression)
@@ -118,12 +124,21 @@ export function resolveVerticalLoadPath(ctx) {
     });
   }
 
+  function crossBeamAt(levelId, x) {
+    return crossBeams.find(c => c.levelId === levelId && Math.abs(num(c.position) - x) <= TOL);
+  }
+  const crossLabel = (c) => markOf(c) + (c.name && String(c.name).trim() ? ' (' + String(c.name).trim() + ')' : '');
+
   // kind: 'element' (wall end / post base) | 'point' | 'post' (beam support types)
   function findReceiver(li, x, kind) {
     const lvl = levels[li];
     if (kind === 'element') {
       const bm = beamAt(lvl.id, x);
       if (bm) return { type: 'beam', id: bm.id, label: markOf(bm) };
+    }
+    if (kind !== 'post') {
+      const xb = crossBeamAt(lvl.id, x);
+      if (xb) return { type: 'cross_beam', id: xb.id, label: crossLabel(xb) };
     }
     if (li === nLv - 1) return { type: 'foundation', label: 'Foundation' };
     const belowId = levels[li + 1].id;
@@ -140,6 +155,8 @@ export function resolveVerticalLoadPath(ctx) {
     for (const bw of walls) {
       if (bw.levelId !== belowId) continue;
       const [ws, we] = span(bw);
+      // moment frame below (user 2026-12-16, A4): what lands between its columns sits on the frame beam → columns by statics
+      if (x > ws && x < we && bw.systemType === 'smf') return { type: 'frame_beam', id: bw.id, label: markOf(bw) + ' beam', xa: ws, xb: we };
       if (x > ws && x < we) return { type: 'wall_mid', id: bw.id, label: 'Mid-wall on ' + markOf(bw), postBelow };
     }
     if (kind === 'point') return { type: 'reported', label: 'Reaction only', postBelow };
@@ -153,6 +170,7 @@ export function resolveVerticalLoadPath(ctx) {
     }
     const rounded = roundMap(map);
     if (rec.type === 'beam') beamLoads[rec.id].push({ x, map, source });
+    else if (rec.type === 'cross_beam') crossLoads[rec.id].push({ x, map, source });
     else if (rec.type === 'post') {
       addInto(postState[rec.id].load, map);
       postState[rec.id].sources.push({ ...source, map: rounded, env: env(map) });
@@ -160,6 +178,15 @@ export function resolveVerticalLoadPath(ctx) {
       if (!incoming[rec.id]) incoming[rec.id] = { left: zeroMap(comboKeys), right: zeroMap(comboKeys), sources: [] };
       addInto(incoming[rec.id][rec.side], map);
       incoming[rec.id].sources.push({ ...source, side: rec.side, map: rounded, env: env(map) });
+    } else if (rec.type === 'frame_beam') {
+      // lever rule on the frame beam: left column (xa) and right column (xb)
+      if (!incoming[rec.id]) incoming[rec.id] = { left: zeroMap(comboKeys), right: zeroMap(comboKeys), sources: [] };
+      const fL = zeroMap(comboKeys), fR = zeroMap(comboKeys);
+      const a = (rec.xb - x) / (rec.xb - rec.xa);
+      for (const k of comboKeys) { fL[k] = (map[k] || 0) * a; fR[k] = (map[k] || 0) - fL[k]; }
+      addInto(incoming[rec.id].left, fL); addInto(incoming[rec.id].right, fR);
+      incoming[rec.id].sources.push({ ...source, side: 'left', map: roundMap(fL), env: env(fL), viaFrameBeam: true });
+      incoming[rec.id].sources.push({ ...source, side: 'right', map: roundMap(fR), env: env(fR), viaFrameBeam: true });
     }
     return rec;
   }
@@ -174,7 +201,7 @@ export function resolveVerticalLoadPath(ctx) {
     const anchorageDC = anchorage && anchorage.cap > 0 ? r2(T * 1000 / anchorage.cap) : null;
     return { anchorageType: useHoldown ? 'holdown' : 'strap', anchorage, anchorageDC };
   }
-  const hasConnection = (rec) => ['beam', 'post', 'wall_end', 'foundation'].includes(rec.type);
+  const hasConnection = (rec) => ['beam', 'cross_beam', 'frame_beam', 'post', 'wall_end', 'foundation'].includes(rec.type);
   const noHardware = { anchorageType: null, anchorage: null, anchorageDC: null };
 
   // Input sanity checks
@@ -187,6 +214,13 @@ export function resolveVerticalLoadPath(ctx) {
         warnings.push({ type: 'beam_overlap', elementId: b.id, elementMark: markOf(b), levelName: levelName(levelIdx[b.levelId]),
           message: markOf(b) + ' overlaps ' + markOf(o) + ' on the same floor line' });
       }
+    }
+  });
+  crossBeams.forEach((c, i) => {
+    const dup = crossBeams.slice(0, i).find(o => o.levelId === c.levelId && Math.abs(num(o.position) - num(c.position)) <= TOL);
+    if (dup) {
+      warnings.push({ type: 'duplicate_cross_beam', elementId: c.id, elementMark: markOf(c), levelName: levelName(levelIdx[c.levelId]),
+        message: markOf(c) + ' duplicates ' + markOf(dup) + ' at ' + num(c.position).toFixed(1) + ' ft — only ' + markOf(dup) + ' takes load; delete the extra perpendicular beam' });
     }
   });
   posts.forEach((p, i) => {
@@ -356,7 +390,7 @@ export function resolveVerticalLoadPath(ctx) {
       : wr.anchorageType === 'holdown' ? autoSelectHoldown(T, group, lineThickness) : autoSelectStrap(T, floorSpan, group); };
     wr.anchorageLeft = pickAnc(w.anchorageLeftOverride, demand.tL);
     wr.anchorageRight = pickAnc(w.anchorageRightOverride, demand.tR);
-    const panel = wr.method === 'wswh'; // WSWH: no separate end posts
+    const panel = wr.method === 'wswh' || wr.method === 'frame'; // WSWH: no separate end posts; frame: columns by the frame designer
     const selL = panel ? { post: wr.postLeft } : selectEndPost(w.postLeftOverride, demand.cL, lineThickness, grade, wr.floorH, wr.anchorageLeft);
     const selR = panel ? { post: wr.postRight } : selectEndPost(w.postRightOverride, demand.cR, lineThickness, grade, wr.floorH, wr.anchorageRight);
     wr.postLeft = selL.post;
@@ -368,8 +402,29 @@ export function resolveVerticalLoadPath(ctx) {
     wr.postDCRight = wr.postRight && wr.postRight.capacityKips > 0 ? r2(demand.cR / wr.postRight.capacityKips) : null;
   }
 
+  // Perpendicular beams: the point loads that land on each, per combo; the beam is designed elsewhere (deferred).
+  // It supports a discontinued element, so its Ω₀ envelope is reported with the ASD one (§12.3.3.3), like support posts.
+  const crossBeamTransfers = crossBeams.map(c => {
+    const li = levelIdx[c.levelId];
+    const loads = crossLoads[c.id] || [];
+    const total = zeroMap(comboKeys);
+    loads.forEach(ld => addInto(total, ld.map));
+    const e = env(total), eO = envelope(total, comboGroups, 'asd_omega');
+    if (!loads.length && !warnings.some(w => w.type === 'duplicate_cross_beam' && w.elementId === c.id)) {
+      notes.push({ type: 'cross_beam_no_load', elementId: c.id, elementMark: markOf(c), levelName: levelName(li),
+        message: crossLabel(c) + ' at ' + num(c.position).toFixed(1) + ' ft carries no load — no wall end, post or beam support lands on it' });
+    }
+    return {
+      crossBeamId: c.id, mark: markOf(c), name: c.name || '', label: crossLabel(c), levelId: c.levelId, levelName: levelName(li), position: num(c.position),
+      loads: loads.map(ld => ({ x: r2(ld.x), label: ld.source.label, sourceType: ld.source.type, sourceId: ld.source.id, map: roundMap(ld.map), env: env(ld.map) })),
+      perCombo: roundMap(total), envelopeT: e.T, envelopeC: e.C, lrfd: envL(total), omega: envO(total),
+      omegaGoverns: eO.C > e.C + 1e-9 || eO.T > e.T + 1e-9,
+    };
+  });
+
   return {
     beamTransfers, postPaths, wallDeliveries, comboGroups,
+    ...(crossBeams.length ? { crossBeamTransfers } : {}),
     loadPathAudit: { warnings, notes, allClear: warnings.length === 0 },
   };
 }

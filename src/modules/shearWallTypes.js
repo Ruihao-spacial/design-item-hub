@@ -1,9 +1,9 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-let _id = { lvl: 1, dir: 1, ln: 1, w: 1, gu: 1, gp: 1, gl: 1, wdt: 1, bm: 1, sp: 1, bs: 1, op: 1 };
+let _id = { lvl: 1, dir: 1, ln: 1, w: 1, gu: 1, gp: 1, gl: 1, wdt: 1, bm: 1, sp: 1, bs: 1, op: 1, cb: 1 };
 
 export function resetIds(inputs) {
-  const max = { lvl: 0, dir: 0, ln: 0, w: 0, gu: 0, gp: 0, gl: 0, wdt: 0, bm: 0, sp: 0, bs: 0, op: 0 };
+  const max = { lvl: 0, dir: 0, ln: 0, w: 0, gu: 0, gp: 0, gl: 0, wdt: 0, bm: 0, sp: 0, bs: 0, op: 0, cb: 0 };
   const extract = (id) => {
     if (!id) return;
     const m = id.match(/^([a-z]+)-(\d+)$/);
@@ -25,6 +25,7 @@ export function resetIds(inputs) {
         (b.supports || []).forEach(s => extract(s.id));
       });
       (ln.supportPosts || []).forEach(s => extract(s.id));
+      (ln.crossBeams || []).forEach(c => extract(c.id));
       Object.values(ln.gravityLoads || {}).forEach(gl => {
         (gl.uniform || []).forEach(u => extract(u.id));
         (gl.point || []).forEach(p => extract(p.id));
@@ -47,6 +48,7 @@ export function newBeamId() { return 'bm-' + (_id.bm++); }
 export function newSupportPostId() { return 'sp-' + (_id.sp++); }
 export function newBeamSupportId() { return 'bs-' + (_id.bs++); }
 export function newOpeningId() { return 'op-' + (_id.op++); }
+export function newCrossBeamId() { return 'cb-' + (_id.cb++); }
 
 let _wallNum = 1;
 export function resetWallNum(inputs) {
@@ -65,8 +67,9 @@ export function nextWallMark() { return 'SW-' + (_wallNum++); }
 
 let _beamNum = 1;
 let _postNum = 1;
+let _xbNum = 1;
 export function resetElementNums(inputs) {
-  let maxBm = 0, maxP = 0;
+  let maxBm = 0, maxP = 0, maxXb = 0;
   (inputs.directions || []).forEach(d =>
     (d.lines || []).forEach(ln => {
       (ln.beams || []).forEach(b => {
@@ -77,13 +80,19 @@ export function resetElementNums(inputs) {
         const m = (p.mark || '').match(/^P-(\d+)$/);
         if (m) maxP = Math.max(maxP, +m[1]);
       });
+      (ln.crossBeams || []).forEach(c => {
+        const m = (c.mark || '').match(/^XB-(\d+)$/);
+        if (m) maxXb = Math.max(maxXb, +m[1]);
+      });
     })
   );
   _beamNum = maxBm + 1;
   _postNum = maxP + 1;
+  _xbNum = maxXb + 1;
 }
 export function nextBeamMark() { return 'BM-' + (_beamNum++); }
 export function nextPostMark() { return 'P-' + (_postNum++); }
+export function nextCrossBeamMark() { return 'XB-' + (_xbNum++); }
 
 export function newLevel(name) {
   return { id: newLevelId(), name: name || '', floorToFloor: '', floorClearSpan: '16', anchorageType: 'auto' };
@@ -170,6 +179,14 @@ export function newBeam(levelId, position, length) {
 // type: 'point' (support at this level) | 'post' (links to a post in the story below)
 export function newBeamSupport(position, type) {
   return { id: newBeamSupportId(), position: position ?? 0, type: type || 'point', anchorageOverride: '' };
+}
+
+// Perpendicular beam (user 2026-12-16): a beam running into / out of the page, seen in section on the elevation — a
+// point at x = position on the floor line at the bottom of story levelId (like a transfer beam's floor line). Wall ends,
+// post bases and Point supports of transfer beams at x land on it; their forces stop there (reported per LC#, incl.
+// Ω₀; beam design deferred). name = free text (e.g. "FB on grid 3"). Optional: a line without line.crossBeams is as before.
+export function newCrossBeam(levelId, position) {
+  return { id: newCrossBeamId(), mark: nextCrossBeamMark(), levelId, position: position ?? 0, name: '' };
 }
 
 // A post occupies one story (levelId), floor-to-floor
