@@ -1,5 +1,6 @@
 import { el, clearEl, formatDate, showToast } from '../utils.js';
-import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems, cloneProject, duplicateItem, setItemOrder } from '../db.js';
+import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems, cloneProject, duplicateItem, setItemOrder, exportProjectRows } from '../db.js';
+import { buildProjectExport, exportFileName, downloadJson } from '../projectExport.js';
 import { moveItem } from '../itemOrder.js';
 import { DESIGN_ITEM_MODULES, getModule } from '../modules/registry.js';
 import { exportItemPdf, exportProjectPdf } from '../pdf.js';
@@ -206,6 +207,20 @@ export async function renderProjectDetail(container, state, handlers) {
 
   container.appendChild(el('div', { style: { marginTop: '2rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' } },
     el('button', { className: 'btn btn-sm', onClick() { showCloneProjectModal(p, items.length, onCloned); } }, 'Clone Project'),
+    // Export Project (DA tools item 1, user 2026-12-15): the project as a JSON file, read-only — load it into another
+    // (e.g. local) database with scripts/da/importProject.mjs
+    el('button', { className: 'btn btn-sm', 'data-exportproject': '1', title: 'Download this project and all its calculations as a JSON file (nothing is changed)',
+      async onClick() {
+        try {
+          const { project, items: rows } = await exportProjectRows(p.projectNumber);
+          const now = new Date();
+          downloadJson(exportFileName(project, now), buildProjectExport(project, rows, now));
+          showToast('Project exported (' + rows.length + ' rows).', 'success');
+        } catch (error) {
+          console.error('Failed to export project:', error);
+          showToast('Project could not be exported.', 'error');
+        }
+      } }, 'Export Project (JSON)'),
     el('button', { className: 'btn btn-danger btn-sm',
       async onClick() {
         if (!confirm('Delete project ' + (p.displayNumber || p.projectNumber) + ' and all its calculations? This cannot be undone.')) return;

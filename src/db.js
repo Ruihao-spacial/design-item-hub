@@ -25,6 +25,17 @@ export async function getProject(projectNumber) {
   return data ? mapProjectRow(data) : null;
 }
 
+// A project and all its item rows exactly as stored (calculations, archived ones, the hidden order row), for the
+// "Export Project" file (src/projectExport.js). Read-only.
+export async function exportProjectRows(projectNumber) {
+  const { data: project, error: e1 } = await supabase.from('projects').select('*').eq('project_number', projectNumber).maybeSingle();
+  if (e1) throw e1;
+  if (!project) throw new Error('Project not found.');
+  const { data: items, error: e2 } = await supabase.from('items').select('*').eq('project_number', projectNumber);
+  if (e2) throw e2;
+  return { project, items: items || [] };
+}
+
 export async function createProject(rawNumber, name, notes = '') {
   const projectNumber = sanitizeProjectNumber(rawNumber);
   const { data: { user } } = await supabase.auth.getUser();
