@@ -58,7 +58,7 @@ export function parsePlan(inputs) {
     const g = gridById.get(w.gridId);
     const a = num(w.from), b = num(w.to);
     return { id: w.id, line: String(w.line || (g && g.name) || '').trim(), mark: w.mark || '', gridId: w.gridId, axis: g ? g.axis : null, at: g ? g.at : NaN, from: Math.min(a, b), to: Math.max(a, b),
-      linked: !!w.linked, type: w.type || '', swdLineId: w.swdLineId || null };
+      linked: !!w.linked, type: w.type || '', swdLineId: w.swdLineId || null, ...(w.frameType ? { frameType: w.frameType } : {}) };
   });
   const tds = (inputs.tds || []).map(t => ({
     id: t.id, mark: t.mark || '', dir: t.dir === 'x' ? 'x' : 'y',

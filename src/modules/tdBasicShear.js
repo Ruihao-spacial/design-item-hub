@@ -394,7 +394,7 @@ export function wallShares(plan, line, weights = null) {
     const sum = ws.reduce((t, w) => t + wt(w), 0);
     for (const w of ws) {
       const share = sum > EPS ? p.P * wt(w) / sum : 0;
-      out.push({ id: w.id, mark: w.mark, from: w.from, to: w.to, length: w.to - w.from, share, v: share / (w.to - w.from), basis: weights ? 'swd' : 'length' });
+      out.push({ id: w.id, mark: w.mark, from: w.from, to: w.to, length: w.to - w.from, share, v: share / (w.to - w.from), basis: weights ? 'swd' : 'length', ...(w.type === 'smf' ? { frame: true } : {}) });
     }
   }
   return out;
@@ -463,7 +463,7 @@ export function shareGroup(plan, cs, grp, F, basis = null) {
     ln.group = grp.name;
     ln.walls = [...ws.map(w => {
       const share = Fg * cs.sigma * wt(w) / wOn;
-      return { id: w.id, mark: w.mark, from: w.from, to: w.to, length: w.to - w.from, share, v: share / (w.to - w.from), basis: tag };
+      return { id: w.id, mark: w.mark, from: w.from, to: w.to, length: w.to - w.from, share, v: share / (w.to - w.from), basis: tag, ...(w.type === 'smf' ? { frame: true } : {}) };
     }), ...(others.length ? wallShares(plan, { gridId: id, parts: others }, ln.weights || null).filter(w => !ws.some(x => x.id === w.id)) : [])];
   }
 }

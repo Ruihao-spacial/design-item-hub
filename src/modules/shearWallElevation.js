@@ -1,11 +1,12 @@
 import { el, clearEl, numOrBlank } from '../utils.js';
-import { svgEl, newWall, newGravityLoad, newBeam, newBeamSupport, newSupportPost, newOpening } from './shearWallTypes.js';
+import { svgEl, newWall, newGravityLoad, newBeam, newBeamSupport, newSupportPost, newOpening, newCrossBeam } from './shearWallTypes.js';
 import { gravityRows, LOAD_SHAPES, LOAD_CASES, assemblyPsf } from './shearWallGravity.js';
 import { nailingTable } from './shearWallNailing.js';
 import { hdueOptions, mstcOptions, POST_SIZES, woodBasis, FTAO_STRAP_TABLE, jambPostOptions, hdueMinPost, meetsMinPost } from './shearWallHardware.js';
 import { openingProblems, wallPiers, expandWalls, sortedOpenings, hasOpenings, wallMethod } from './shearWallOpenings.js';
 import { findAnchorage, findPost } from './shearWallCalc.js';
 import { lcRef } from './shearWallCombos.js';
+import { isFrame, FRAME_TYPES, frameTypeOf, FRAME_DEFERRED } from './shearWallFrame.js';
 import { WSWH_JOISTS, anchorRows, anchorId, isWswh, wswhWidthFt, TSS_KIT_NOTE, lateralDeferred, DEFERRED_TEXT, familyOf, widthsOf, conditionsOf, SSWH_WOOD_JOISTS, SSWH_UPPER_JOISTS, SSWH_RIMS } from './shearWallWswh.js';
 
 const GUTTER = 80;
@@ -273,6 +274,7 @@ function beamLabelBand(layout, li) {
 // D/C pill beside the base, anchor ticks at the rod spacing B, kit name at a stacked floor line and the
 // anchor (Table 06 row: min footing width W and embedment d_e) in the bottom band. o.tips = live hover tips.
 export const WSWH_FILL = '#334155';
+export const FRAME_COLOR = '#0369a1'; // steel moment frame (user 2026-12-16)
 function drawWswhPanel(svg, o) {
   const { w, r, body, lv, wr, pxPerFt, placer, C, tips, showHW } = o;
   const x = r.x, wd = Math.max(r.w, 4), y = r.y, h = Math.max(r.h, 8);
@@ -488,11 +490,12 @@ function receiverText(rec) {
   if (rec.type === 'reported') return 'reaction only';
   if (rec.type === 'wall_mid') return rec.label.replace('Bears on ', 'bears on ');
   if (rec.type === 'none') return rec.label;
+  if (rec.type === 'cross_beam') return '→ ' + rec.label + ' (perp. beam)';
   return '→ ' + rec.label;
 }
 
 function anchorageText(item) {
-  const connection = item.receiver && ['beam', 'post', 'wall_end', 'foundation'].includes(item.receiver.type);
+  const connection = item.receiver && ['beam', 'cross_beam', 'post', 'wall_end', 'foundation'].includes(item.receiver.type);
   if (!connection) return { text: '—', color: null };
   if (!item.anchorage) return { text: 'OVER', color: 'fail' };
   return { text: item.anchorage.id + (item.anchorageDC != null ? ' ' + item.anchorageDC.toFixed(2) : ''), dc: item.anchorageDC };
@@ -860,6 +863,11 @@ function elementBox(S, key) {
     const g = p && postGeom(p, S);
     return g ? { x: g.x - 3, y: g.y1, w: 6, h: g.y2 - g.y1 } : null;
   }
+  if (type === 'xbeam') {
+    const c = (line.crossBeams || []).find(cc => cc.id === id);
+    const b = c && crossBeamBox(c, layout, levels);
+    return b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null;
+  }
   return null;
 }
 
@@ -1177,8 +1185,10 @@ export const isOmegaPost = pp => !!(pp && pp.postGoverns === 'Ω₀ ASD');
 const hasOmegaPost = results => !!(results && typeof results === 'object' && (results.postPaths || []).some(isOmegaPost));
 // item 3 (user 2026-12-15): SWD does not size transfer beams — the legend says so on a line that has one
 const hasBeams = results => !!(results && typeof results === 'object' && (results.beamTransfers || []).length);
+const hasFrames = results => !!(results && typeof results === 'object' && (results.perLevel || []).some(pl => pl.walls.some(w => w.method === 'frame')));
+const hasXbeams = results => !!(results && typeof results === 'object' && (results.crossBeamTransfers || []).length);
 
-export function elevationLegendItems(P, { forces, hw, live, omega, beams }) {
+export function elevationLegendItems(P, { forces, hw, live, omega, beams, xbeams, frames }) {
   const items = [];
   if (forces) {
     items.push(['▲', P.tension, 'tension'], ['▼', P.compression, 'compression'], ['Σ', SIGMA_COLOR, 'incl. loads from above'],
@@ -1191,6 +1201,8 @@ export function elevationLegendItems(P, { forces, hw, live, omega, beams }) {
   items.push(live ? ['✎', P.inkSecondary, 'manual override (click nailing / hardware to change)'] : ['*', P.ink, 'manual override']);
   if (beams) items.push(['BM', P.beam, 'transfer beam — beam design deferred (not sized here; its reactions, incl. Ω₀, are shown)']);
   if (hw && omega) items.push([OMEGA_MARK, P.beam, 'post designed for the Ω₀ ASD combination (support of a transfer beam)']);
+  if (frames) items.push(['MF', FRAME_COLOR, 'steel moment frame — ' + FRAME_DEFERRED + '; it takes the story shear of the line; column forces ± V·h / L (approximate)']);
+  if (xbeams) items.push(['⊠', P.beam, 'perpendicular beam (into / out of the page) — beam design deferred; the loads landing on it are shown' + (forces ? ' (Ω₀: its Ω₀ ASD load is larger)' : '')]);
   if (hw) items.push({ note: 'Wall HW row: HD / strap, then the end post (left end at left, right end at right) · Post HW: post-base hardware, tagged with its post (P-1: …) · beam supports tagged with the beam (BM-1: …) · in the wall: nailing + sheathing D/C' });
   return items.map(it => (Array.isArray(it) ? { glyph: it[0], color: it[1], label: it[2] } : it));
 }
@@ -1358,9 +1370,10 @@ export function drawElevationScene(S) {
     const related = isSel || (rel && (relHas(rel.sources) || relHas(rel.receivers)));
 
     const panelWall = isWswh(pw);
-    let fill = panelWall ? WSWH_FILL : P.wall;
+    const frameWall = isFrame(pw);
+    let fill = panelWall ? WSWH_FILL : frameWall ? '#e0f2fe' : P.wall;
     const wr = results && anyBands ? findWallResultIn(results, w.id) : null;
-    if (wr && !panelWall) {
+    if (wr && !panelWall && !frameWall) {
       if (showHW) {
         const allPass = wr.dcRatio <= 1.0 && wr.anchorageLeft && wr.anchorageRight && wr.postLeft && wr.postRight;
         fill = allPass ? P.wallPass : P.wallFail;
@@ -1380,6 +1393,13 @@ export function drawElevationScene(S) {
       rectAttrs.onClick = (e) => live.onWallClick(e, lv);
     }
     svg.appendChild(svgEl('rect', rectAttrs));
+    if (frameWall) {
+      // two columns and the beam, in section-free outline (design deferred)
+      const fc = isSel ? WALL_SELECTED : FRAME_COLOR, top = r.y + 2, bot = r.y + Math.max(r.h, 8);
+      svg.appendChild(svgEl('line', { x1: wx + 2, y1: top, x2: wx + 2, y2: bot, stroke: fc, 'stroke-width': 4, 'pointer-events': 'none' }));
+      svg.appendChild(svgEl('line', { x1: wx + ww - 2, y1: top, x2: wx + ww - 2, y2: bot, stroke: fc, 'stroke-width': 4, 'pointer-events': 'none' }));
+      svg.appendChild(svgEl('line', { x1: wx, y1: top + 2, x2: wx + ww, y2: top + 2, stroke: fc, 'stroke-width': 5, 'pointer-events': 'none' }));
+    }
     if (anyBands) drawWallBandScrim(svg, r, lv, P.surface);
     if (hasOpenings(pw) && !openingsDrawn.has(pw.id)) {
       openingsDrawn.add(pw.id);
@@ -1389,7 +1409,7 @@ export function drawElevationScene(S) {
         tip: live && fr && fr.strap ? (pw.mark || pw.id) + ' FTAO strap ' + fr.strap.id + ' · F_max ' + fr.strapDemand + ' lb / ' + fr.strap.cap + ' lb → D/C ' + (fr.strapDC != null ? fr.strapDC.toFixed(2) : '—') : null });
     }
 
-    if (ar > 2.0 && !isFtaoWall && !panelWall) {
+    if (ar > 2.0 && !isFtaoWall && !panelWall && !frameWall) {
       const a = { x: wx + ww / 2, y: r.y + 10, 'text-anchor': 'middle', fill: P.fail, 'font-size': String(ELEV_FS.hb), 'font-weight': '700' };
       svg.appendChild(haloText(a, 'h/b=' + ar.toFixed(1), P.surface));
       placer.reserveText(a, 'h/b=' + ar.toFixed(1));
@@ -1397,7 +1417,17 @@ export function drawElevationScene(S) {
 
     const markLabel = w.mark || w.id;
     const put = (attrs, text) => { labelLayer.appendChild(wallText(attrs, text)); placer.reserveText(attrs, text); };
-    if (panelWall) {
+    if (frameWall) {
+      const ft = frameTypeOf(pw);
+      const fr = results ? findWallResultIn(results, w.id) : null;
+      const t1 = markLabel + ' ' + ft.id, t2 = ww > 90 ? 'design deferred' : 'deferred';
+      put({ x: wx + ww / 2, y: body.y + body.h / 2 - 6, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: FRAME_COLOR, 'font-size': String(ww > 40 ? ELEV_FS.mark : ELEV_FS.markSmall), 'font-weight': '700' }, t1);
+      put({ x: wx + ww / 2, y: body.y + body.h / 2 + 8, 'text-anchor': 'middle', 'dominant-baseline': 'middle', fill: FRAME_COLOR, 'font-size': String(ELEV_FS.markSmall), 'font-weight': '600' }, t2);
+      if (fr && fr.frame && live) {
+        svg.appendChild(svgEl('rect', { x: wx + 4, y: body.y + 4, width: Math.max(ww - 8, 2), height: Math.max(body.h - 8, 2), fill: 'transparent', 'pointer-events': 'none',
+          'data-tip': markLabel + ' ' + ft.label + ' — ' + FRAME_DEFERRED + ' · V 1.0 ' + fr.frame.V.E.toFixed(2) + 'k E / ' + fr.frame.V.W.toFixed(2) + 'k W · column axial ± V·h/L (approximate)' }));
+      }
+    } else if (panelWall) {
       const pr = results ? findWallResultIn(results, w.id) : null;
       drawWswhPanel(svg, { w: pw, r, body, lv, wr: pr, pxPerFt, placer, C: P, tips: !!live, showHW: showHW && !!wr });
       if (pr && live) {
@@ -1431,7 +1461,60 @@ export function drawElevationScene(S) {
   }
 
   drawTransferElements(S);
+  drawCrossBeams(S);
   svg.appendChild(labelLayer);
+}
+
+// Perpendicular beams (user 2026-12-16): a beam into / out of the page, drawn in section (a box with an ×) at the floor
+// line under the walls of its story. Forces view: the total that lands on it (selected combo, or the ASD envelope) and
+// Ω₀ when the Ω₀ ASD envelope is larger. Nothing is drawn for a line without line.crossBeams.
+// Beam in section (user 2026-12-16): narrow and deep, hung below the floor line it carries — a box with an × (cut member)
+export const XB_W = 9, XB_D = 22;
+export function crossBeamBoxAt(x, lv) { return { x: x - XB_W / 2, y: lv.floorY, w: XB_W, h: XB_D, cx: x, lv }; }
+export function crossBeamBox(c, layout, levels) {
+  const lv = layout.levelYs[levels.findIndex(l => l.id === c.levelId)];
+  if (!lv) return null;
+  return crossBeamBoxAt(GUTTER + num(c.position) * layout.pxPerFt, lv);
+}
+function drawBeamSection(svg, b, col, width, opacity = 1) {
+  svg.appendChild(svgEl('rect', { x: b.x, y: b.y, width: b.w, height: b.h, fill: '#fff', stroke: col, 'stroke-width': width, opacity, 'pointer-events': 'none' }));
+  svg.appendChild(svgEl('line', { x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h, stroke: col, 'stroke-width': 1, opacity, 'pointer-events': 'none' }));
+  svg.appendChild(svgEl('line', { x1: b.x + b.w, y1: b.y, x2: b.x, y2: b.y + b.h, stroke: col, 'stroke-width': 1, opacity, 'pointer-events': 'none' }));
+}
+function drawCrossBeams(S) {
+  const { svg, layout, line, levels, results, combo, P } = S;
+  const xbs = line.crossBeams || [];
+  if (!xbs.length) return;
+  const sel = S.sel || {};
+  const H = S.handlers || null;
+  const L = S.placer || createLabelPlacer();
+  const xtMap = {};
+  ((results && results.crossBeamTransfers) || []).forEach(x => { xtMap[x.crossBeamId] = x; });
+  for (const c of xbs) {
+    const b = crossBeamBox(c, layout, levels);
+    if (!b) continue;
+    const isSel = c.id === sel.xbId;
+    const col = isSel ? P.selected : P.beam;
+    if (H && H.onXbClick) {
+      svg.appendChild(svgEl('rect', { x: b.x - 3, y: b.y - 3, width: b.w + 6, height: b.h + 6, fill: 'transparent', 'data-xb': c.id, style: { cursor: 'pointer' },
+        onClick(e) { e.stopPropagation(); H.onXbClick(e, c); } }));
+    }
+    drawBeamSection(svg, b, col, isSel ? 2.5 : 1.5);
+    L.reserve({ x: b.x, y: b.y, w: b.w, h: b.h });
+    const xt = xtMap[c.id];
+    const parts = [{ t: c.mark || 'XB', fill: P.beam }];
+    if (xt && layout.showForces) {
+      const en = forceEntries(xt.perCombo, xt.envelopeT, xt.envelopeC, combo || 'governing');
+      en.forEach(e => parts.push({ t: ' ' + (e.kind === 'T' ? '▲' : '▼') + e.val.toFixed(2) + 'k', fill: e.kind === 'T' ? P.tension : P.compression }));
+      if (xt.omegaGoverns && (!combo || combo === 'governing')) parts.push({ t: ' ' + OMEGA_MARK, fill: P.beam });
+    }
+    const text = partsText(parts);
+    const tip = (c.mark || 'XB') + (c.name ? ' (' + c.name + ')' : '') + ' — perpendicular beam at ' + num(c.position).toFixed(2) + ' ft, design deferred'
+      + (xt ? '; Ω₀ ASD T ' + xt.omega.asd.T.toFixed(2) + 'k / C ' + xt.omega.asd.C.toFixed(2) + 'k' : '');
+    const mk = (dx, anchor, dy) => [{ attrs: { x: b.cx + dx, y: b.y + b.h / 2 + 3 + dy, 'text-anchor': anchor, fill: P.beam, 'font-size': '9', 'font-weight': '700' }, text, parts, tip }];
+    const got = L.place([mk(XB_W / 2 + 3, 'start', 0), mk(-XB_W / 2 - 3, 'end', 0), mk(XB_W / 2 + 3, 'start', -11), mk(-XB_W / 2 - 3, 'end', -11), mk(XB_W / 2 + 3, 'start', 11), mk(-XB_W / 2 - 3, 'end', 11)]);
+    if (got) got.forEach(it => svg.appendChild(richHaloText(it.attrs, it.parts, P.surface, H ? it.tip : null)));
+  }
 }
 
 // === Wall drag: move and resize (user 2026-11-09) ===
@@ -1487,7 +1570,8 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
   let selectedWallId = null;
   let selectedBeamId = null;
   let selectedPostId = null;
-  let placementMode = 'none'; // 'none' | 'wall' | 'beam' | 'post'
+  let selectedXbId = null; // perpendicular beam (user 2026-12-16)
+  let placementMode = 'none'; // 'none' | 'wall' | 'beam' | 'post' | 'xbeam'
   let destroyed = false;
   let dragState = null; // { wallId, mode: 'move' | 'left' | 'right', startFt, origPos }
   let currentCombo = null;
@@ -1521,7 +1605,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
       scrollToElement(v);
     } });
 
-  const TYPE_LABEL = { wall: 'Wall', beam: 'Beam', post: 'Post' };
+  const TYPE_LABEL = { wall: 'Wall', beam: 'Beam', post: 'Post', xbeam: 'Perpendicular beam' };
   function elementLabel(type, obj) {
     const lvl = levels.find(l => l.id === obj.levelId);
     const mark = obj.mark || obj.id;
@@ -1531,8 +1615,8 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     clearEl(findSelect);
     findSelect.appendChild(el('option', { value: '' }, 'Find element…'));
     const lvlIdx = (id) => levels.findIndex(l => l.id === id);
-    const groups = [['wall', 'Walls', line.walls], ['beam', 'Beams', line.beams], ['post', 'Posts', line.supportPosts]];
-    const selKey = selectedWallId ? 'wall:' + selectedWallId : selectedBeamId ? 'beam:' + selectedBeamId : selectedPostId ? 'post:' + selectedPostId : '';
+    const groups = [['wall', 'Walls', line.walls], ['beam', 'Beams', line.beams], ['post', 'Posts', line.supportPosts], ['xbeam', 'Perpendicular beams', line.crossBeams]];
+    const selKey = selectedWallId ? 'wall:' + selectedWallId : selectedBeamId ? 'beam:' + selectedBeamId : selectedPostId ? 'post:' + selectedPostId : selectedXbId ? 'xbeam:' + selectedXbId : '';
     for (const [type, label, items] of groups) {
       if (!items || !items.length) continue;
       const og = el('optgroup', { label });
@@ -1718,6 +1802,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
       const b = elementBox(lastS, type + ':' + obj.id);
       if (b && mx >= b.x - pad && mx <= b.x + b.w + pad && my >= b.y - pad && my <= b.y + b.h + pad) out.push({ type, obj });
     };
+    (line.crossBeams || []).forEach(c => test('xbeam', c, 3));
     (line.supportPosts || []).forEach(p => test('post', p, 4));
     (line.beams || []).forEach(b => test('beam', b, 4));
     (line.walls || []).forEach(w => test('wall', w, 0));
@@ -1729,7 +1814,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     if (hits.filter(h => h.type === type).length < 2) { selectElement(type, id); return false; }
     clearEl(chooser);
     chooser.appendChild(el('div', { style: { color: 'var(--ink-secondary)', marginBottom: '4px' } }, hits.length + ' elements here — pick one:'));
-    const selId = selectedWallId || selectedBeamId || selectedPostId;
+    const selId = selectedWallId || selectedBeamId || selectedPostId || selectedXbId;
     for (const h of hits) {
       chooser.appendChild(el('button', { className: 'btn btn-sm btn-ghost btn-block', type: 'button',
         style: { textAlign: 'left', justifyContent: 'flex-start', fontWeight: h.obj.id === selId ? '700' : '400' },
@@ -1763,6 +1848,9 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
       onClick() { placementMode = 'beam'; buildToolbar(); } }, '+ Beam'));
     toolbarRow.appendChild(el('button', { className: 'btn btn-sm btn-ghost', type: 'button', style: btnStyle('post'),
       onClick() { placementMode = 'post'; buildToolbar(); } }, '+ Post'));
+    toolbarRow.appendChild(el('button', { className: 'btn btn-sm btn-ghost', type: 'button', style: btnStyle('xbeam'),
+      title: 'Beam running into / out of the page (seen in section): click a floor line at the x where a wall end, post or beam support lands on it',
+      onClick() { placementMode = 'xbeam'; buildToolbar(); } }, '+ Perp. beam'));
     toolbarRow.appendChild(el('span', { style: { fontSize: '0.75rem', color: 'var(--ink-tertiary)', marginLeft: '0.5rem' } }, 'Del = delete selected · Esc = deselect'));
     toolbarRow.appendChild(findSelect);
     if (viewControls) toolbarRow.appendChild(viewControls);
@@ -1939,6 +2027,11 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
         const sp = newSupportPost(lv.id, snapFt);
         line.supportPosts.push(sp);
         selectElement('post', sp.id);
+      } else if (placementMode === 'xbeam') {
+        if (!line.crossBeams) line.crossBeams = [];
+        const xb = newCrossBeam(lv.id, snapFt);
+        line.crossBeams.push(xb);
+        selectElement('xbeam', xb.id);
       } else if (placementMode === 'wall') {
         const defaultDLType = (wallDLTypes && wallDLTypes[0]) ? wallDLTypes[0].id : '';
         const w = newWall(lv.id, snapFt, defaultDLType);
@@ -1959,7 +2052,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     const S = {
       svg, layout, line, levels, results: wallResults, combo: currentCombo, P: LIVE_PALETTE,
       placer: createLabelPlacer({ minX: GUTTER, maxX: svgW }),
-      sel: { wallId: selectedWallId, beamId: selectedBeamId, postId: selectedPostId },
+      sel: { wallId: selectedWallId, beamId: selectedBeamId, postId: selectedPostId, xbId: selectedXbId },
       handlers: {
         onBeamClick(e, b) {
           if (placementMode !== 'none') { handleLevelClick(e, levelYs[levelIndexOf(b.levelId)]); return; }
@@ -1968,6 +2061,10 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
         onPostClick(e, p) {
           if (placementMode !== 'none') { handleLevelClick(e, levelYs[levelIndexOf(p.levelId)]); return; }
           pickAt(e, 'post', p.id);
+        },
+        onXbClick(e, c) {
+          if (placementMode !== 'none') { handleLevelClick(e, levelYs[levelIndexOf(c.levelId)]); return; }
+          pickAt(e, 'xbeam', c.id);
         },
       },
       live: {
@@ -2081,6 +2178,9 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
             x1: snapPx, y1: hoveredLv.y, x2: snapPx, y2: hoveredLv.floorY,
             stroke: BEAM_COLOR, 'stroke-width': 2.5, 'stroke-dasharray': '6,4', opacity: 0.4,
           }));
+        } else if (placementMode === 'xbeam') {
+          // perpendicular beam: its section under the floor line of the hovered story (no wall ghost)
+          drawBeamSection(previewGroup, crossBeamBoxAt(snapPx, hoveredLv), BEAM_COLOR, 1.5, 0.6);
         } else {
           previewGroup.appendChild(svgEl('rect', {
             x: snapPx, y: hoveredLv.y + WALL_MARGIN, width: 4 * pxPerFt, height: hoveredLv.h - 2 * WALL_MARGIN,
@@ -2146,6 +2246,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     selectedWallId = type === 'wall' ? id : null;
     selectedBeamId = type === 'beam' ? id : null;
     selectedPostId = type === 'post' ? id : null;
+    selectedXbId = type === 'xbeam' ? id : null;
     renderPropPanel();
     drawSVG();
   }
@@ -2197,6 +2298,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     clearEl(propPanel);
     if (selectedBeamId) { renderBeamPropPanel(); return; }
     if (selectedPostId) { renderPostPropPanel(); return; }
+    if (selectedXbId) { renderXbPropPanel(); return; }
     if (!selectedWallId) { propPanel.hidden = true; return; }
     const w = (line.walls || []).find(ww => ww.id === selectedWallId);
     if (!w) { propPanel.hidden = true; return; }
@@ -2223,17 +2325,25 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     // Wall type: sheathed wood shear wall or Simpson Strong-Wall WSWH panel (length locked to the panel width)
     const typeSel = el('select', { className: 'form-select', style: { width: '230px' }, onChange(e) {
       w.systemType = e.target.value;
-      if (isWswh(w)) {
+      if (isFrame(w)) {
+        if (!w.frameType) w.frameType = 'SMF';
+        w.openings = [];
+        const m = /^SW-(\d+)$/.exec(w.mark || '');
+        if (m) w.mark = 'MF-' + m[1]; // same number, so marks stay unique
+        if (onWallChange) onWallChange();
+      } else if (isWswh(w)) {
         if (!widthsOf(familyOf(w)).includes(String(w.wswhWidth))) w.wswhWidth = '18';
         if (!conditionsOf(familyOf(w)).some(c => c.id === w.wswhCondition) && w.wswhCondition) w.wswhCondition = 'concrete';
         if (!w.wswhCondition) w.wswhCondition = w.levelId === designCtx().bottomLevelId ? 'concrete' : 'stackedUpper';
         w.length = wswhWidthFt(w); w.openings = [];
       } else {
         w.length = Math.max(num(w.length), 4);
+        const m = /^MF-(\d+)$/.exec(w.mark || '');
+        if (m) w.mark = 'SW-' + m[1];
       }
       markChanged(); renderPropPanel(); drawSVG();
     } });
-    [['sheathed', 'Sheathed wood shear wall'], ['wswh', 'Simpson Strong-Wall WSWH (wood)'], ['sswh', 'Simpson Strong-Wall SSWH (steel)']].forEach(([v, label]) =>
+    [['sheathed', 'Sheathed wood shear wall'], ['wswh', 'Simpson Strong-Wall WSWH (wood)'], ['sswh', 'Simpson Strong-Wall SSWH (steel)'], ['smf', 'Steel moment frame (design deferred)']].forEach(([v, label]) =>
       typeSel.appendChild(el('option', { value: v, selected: (w.systemType || 'sheathed') === v }, label)));
     propPanel.appendChild(panelRow(panelField('Wall type', typeSel)));
     // transfer to the diaphragm below (step 4, items linked to Diaphragm Analysis only)
@@ -2247,7 +2357,17 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
             'Ends at the ' + tInfo.belowName + ' floor → its force goes into the diaphragm, not down this line (out-of-plane offset). Leave off when the line\'s walls below take it (collector along the line).')));
     }
     if (isWswh(w)) renderWswhEditor(w);
-    else {
+    else if (isFrame(w)) {
+      const ft = frameTypeOf(w);
+      const ftSel = el('select', { className: 'form-select', style: { width: '260px' }, onChange(e) { w.frameType = e.target.value; markChanged(); renderPropPanel(); drawSVG(); } });
+      FRAME_TYPES.forEach(t => ftSel.appendChild(el('option', { value: t.id, selected: t.id === ft.id }, t.label)));
+      propPanel.appendChild(panelRow(panelField('Frame type', ftSel)));
+      propPanel.appendChild(el('div', { 'data-framenote': w.id, style: { fontSize: '0.78rem', color: 'var(--ink-secondary)', marginBottom: '0.5rem', lineHeight: '1.45' } },
+        'Position = left column, Length = bay (column centrelines). ' + FRAME_DEFERRED[0].toUpperCase() + FRAME_DEFERRED.slice(1) + ': the frame takes the whole story shear of this line at this story; '
+        + 'column forces = gravity on the frame beam by statics ± V·h / L (pinned-base estimate, approximate) for every combination; walls or posts above land on the frame beam. '
+        + 'No nailing, holdowns, posts or drift here. ASCE 7-22 Table 12.2-1: ' + ft.id + ' R = ' + ft.R + ', Ω₀ = ' + ft.omega0 + ', C_d = ' + ft.Cd
+        + ' — the tool does not change the R / Ω₀ / C_d of the building; check them for a combination of systems in this direction. Ω₀ combinations here use the project Ω₀.'));
+    } else {
       const nailSel = el('select', { className: 'form-select', style: { width: '130px' }, onChange(e) { w.nailingPattern = e.target.value; markChanged(); } });
       nailSel.appendChild(el('option', { value: '' }, 'Auto'));
       nailingTable(designCtx().group).forEach(n => {
@@ -2515,6 +2635,39 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     propPanel.appendChild(panelRow(extendBtn, deleteBtn));
   }
 
+  // Perpendicular beam (user 2026-12-16): mark, name, position, the story whose walls it carries; loads that land on it
+  function renderXbPropPanel() {
+    const c = (line.crossBeams || []).find(x => x.id === selectedXbId);
+    if (!c) { propPanel.hidden = true; return; }
+    propPanel.hidden = false;
+    const refresh = () => { markChanged(); renderPropPanel(); drawSVG(); };
+    const markInput = el('input', { className: 'form-input mono', type: 'text', value: c.mark || '', style: { width: '70px' }, onChange(e) { c.mark = e.target.value; refresh(); } });
+    const nameInput = el('input', { className: 'form-input', type: 'text', value: c.name || '', placeholder: 'e.g. FB on grid 3', style: { width: '160px' }, onChange(e) { c.name = e.target.value; refresh(); } });
+    const posInput = el('input', { className: 'form-input mono', type: 'number', step: 'any', value: numOrBlank(c.position), style: { width: '70px' }, onChange(e) { c.position = e.target.value; refresh(); } });
+    const storySel = el('select', { className: 'form-select', style: { width: '110px' }, onChange(e) { c.levelId = e.target.value; refresh(); } });
+    levels.forEach(l => storySel.appendChild(el('option', { value: l.id, selected: l.id === c.levelId }, l.name || l.id)));
+    const deleteBtn = el('button', { className: 'btn btn-sm btn-danger', type: 'button', onClick() { deleteSelected(); } }, 'Delete Perpendicular Beam');
+    const lvl = levels[levelIndexOf(c.levelId)];
+    propPanel.appendChild(panelTitle('Perpendicular beam — ' + (c.mark || c.id) + ' (under the ' + ((lvl && lvl.name) || '?') + ' walls)'));
+    propPanel.appendChild(panelRow(panelField('Mark', markInput), panelField('Name / grid', nameInput), panelField('Position (ft)', posInput), panelField('Story it carries', storySel)));
+    propPanel.appendChild(el('div', { style: { fontSize: '0.75rem', color: 'var(--ink-tertiary)', marginBottom: '0.5rem' } },
+      'A beam running into / out of the page. Wall ends, post bases and Point supports of transfer beams within 0.1 ft of its position, at the floor under this story, land on it; the load stops here (beam design deferred — the loads per combination, incl. Ω₀, are listed for the beam designer). Hardware at a wall end on it follows the story\'s rule (strap / holdown).'));
+    const xt = ((wallResults && wallResults.crossBeamTransfers) || []).find(x => x.crossBeamId === c.id);
+    if (xt) {
+      propPanel.appendChild(panelSub('Loads landing on it (' + comboLabel() + ')'));
+      if (xt.loads.length) {
+        propPanel.appendChild(loadPathTable(['Source', 'Force'], [
+          ...xt.loads.map(ld => [ld.label + ' @ ' + ld.x.toFixed(2) + "'", forceText(ld.map, ld.env)]),
+          ['Σ Total', forceText(xt.perCombo, { T: xt.envelopeT, C: xt.envelopeC })],
+          ['Ω₀ ASD', 'T ' + xt.omega.asd.T.toFixed(2) + 'k / C ' + xt.omega.asd.C.toFixed(2) + 'k'],
+        ]));
+      } else {
+        propPanel.appendChild(el('div', { style: { fontSize: '0.8rem', color: 'var(--ink-tertiary)', marginBottom: '0.5rem' } }, 'Nothing lands on it.'));
+      }
+    }
+    propPanel.appendChild(panelRow(deleteBtn));
+  }
+
   // Gravity loads per level (at the top of that story): one row per load — shape, position, D / L / Lr.
   // Uniform rows can take D and L (or Lr for a roof) from a Flat Load assembly × tributary width.
   function renderGravitySection() {
@@ -2628,7 +2781,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     const swatch = (color, label) => el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '3px' } },
       el('span', { style: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: color } }), label);
     // same item list as the PDF legend (elevationLegendItems)
-    for (const it of elevationLegendItems(LIVE_PALETTE, { forces, hw, live: true, omega: hasOmegaPost(wallResults), beams: hasBeams(wallResults) })) {
+    for (const it of elevationLegendItems(LIVE_PALETTE, { forces, hw, live: true, omega: hasOmegaPost(wallResults), beams: hasBeams(wallResults), xbeams: hasXbeams(wallResults), frames: hasFrames(wallResults) })) {
       if (it.note) legendRow.appendChild(el('span', { style: { whiteSpace: 'normal' } }, it.note));
       else legendRow.appendChild(it.swatch ? swatch(it.swatch, it.label) : item(it.glyph, it.color, it.label));
     }
@@ -2757,10 +2910,13 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
     } else if (selectedPostId) {
       const idx = (line.supportPosts || []).findIndex(pp => pp.id === selectedPostId);
       if (idx >= 0) line.supportPosts.splice(idx, 1);
+    } else if (selectedXbId) {
+      const idx = (line.crossBeams || []).findIndex(c => c.id === selectedXbId);
+      if (idx >= 0) line.crossBeams.splice(idx, 1);
     } else {
       return false;
     }
-    selectedWallId = selectedBeamId = selectedPostId = null;
+    selectedWallId = selectedBeamId = selectedPostId = selectedXbId = null;
     propPanel.hidden = true;
     drawSVG();
     markChanged();
@@ -2779,7 +2935,7 @@ export function renderElevation(container, line, levels, wallDLTypes, callbacks)
         hideQuickEdit();
       } else if (!chooser.hidden) {
         hideChooser();
-      } else if (selectedWallId || selectedBeamId || selectedPostId || placementMode !== 'none') {
+      } else if (selectedWallId || selectedBeamId || selectedPostId || selectedXbId || placementMode !== 'none') {
         placementMode = 'none';
         buildToolbar();
         selectElement('wall', null);
@@ -2812,7 +2968,7 @@ const pdfLayoutOpts = (results, mode) => ({
   ...(mode === 'hardware' ? { showForces: false, showHW: !!results } : { showForces: !!results, showHW: false }),
   results: results && typeof results === 'object' ? results : null, combo: 'governing',
 });
-const pdfLegendItems = (mode, results) => elevationLegendItems(PDF_PALETTE, { forces: mode !== 'hardware', hw: mode === 'hardware', live: false, omega: hasOmegaPost(results), beams: hasBeams(results) });
+const pdfLegendItems = (mode, results) => elevationLegendItems(PDF_PALETTE, { forces: mode !== 'hardware', hw: mode === 'hardware', live: false, omega: hasOmegaPost(results), beams: hasBeams(results), xbeams: hasXbeams(results), frames: hasFrames(results) });
 const LEGEND_MIN_W = 620; // a part is at least this wide so the legend wraps cleanly (the drawing keeps its scale)
 
 // Height / width of a whole-line PDF elevation (layout + legend strip)

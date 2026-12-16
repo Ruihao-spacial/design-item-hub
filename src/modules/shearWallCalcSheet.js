@@ -29,25 +29,27 @@ export function caseKeysOf(w) {
 export function wallDefinitionRows(w, ctx = {}) {
   const d = ctx.wallIn || {};
   const L = w.length || 0, h = w.floorH || 0;
-  const typeName = w.method === 'wswh' ? 'Strong-Wall ' + ((w.wswh && w.wswh.family) || 'WSWH') + ' (Simpson)' : w.method === 'ftao' ? 'FTAO — force transfer around openings' : 'Segmented (solid, full height)';
+  const typeName = w.method === 'frame' ? (w.frame ? w.frame.typeLabel : 'Steel moment frame') + ' — design deferred' : w.method === 'wswh' ? 'Strong-Wall ' + ((w.wswh && w.wswh.family) || 'WSWH') + ' (Simpson)' : w.method === 'ftao' ? 'FTAO — force transfer around openings' : 'Segmented (solid, full height)';
   const rows = [
     ['Mark / level', (w.mark || '') + ' / ' + (ctx.levelName || '—')],
     ['Wall type', typeName],
     ['Position', 'x = ' + f2(w.position) + ' to ' + f2((w.position || 0) + L) + ' ft (from the line left end)'],
-    ['Length L', f2(L) + ' ft' + (w.method === 'wswh' ? ' (panel width)' : '')],
+    ['Length L', f2(L) + ' ft' + (w.method === 'wswh' ? ' (panel width)' : w.method === 'frame' ? ' (bay, column centrelines)' : '')],
     ['Height h', f2(h) + ' ft (floor-to-floor)'],
   ];
   // Overturning height (user 2026-11-10): FTF + floor plate depth below; h stays for h/b and deflection
   if (w.otmH != null) rows.push(['Overturning height', 'h + d_fl = ' + f2(h) + ' + ' + f2(w.floorDepthBelow) + ' = ' + f2(w.otmH) + ' ft (floor plate depth below the wall; hardware, posts and forces carried down)']);
-  if (w.method !== 'wswh') rows.push(['Aspect ratio h/b', L > 0 ? f2(h) + ' / ' + f2(L) + ' = ' + f2(h / L) : '—']);
+  if (w.method !== 'wswh' && w.method !== 'frame') rows.push(['Aspect ratio h/b', L > 0 ? f2(h) + ' / ' + f2(L) + ' = ' + f2(h / L) : '—']);
   if (w.method === 'ftao' && (d.openings || []).length) {
     rows.push(['Openings', d.openings.map((o, i) => '#' + (i + 1) + ': offset ' + f2(o.offset) + ' ft, width ' + f2(o.width) + ' ft, sill ' + f2(o.sill) + ' ft, head ' + f2(o.head) + ' ft').join('; ')]);
   }
   rows.push(['Wall dead load', ctx.dlType ? (ctx.dlType.name || 'wall DL') + ' ' + (ctx.dlType.psf || 0) + ' psf' : 'none']);
   rows.push(['Framing', ((ctx.lineThickness || '4') === '6' ? '2x6' : '2x4') + (ctx.gradeLabel ? ', ' + ctx.gradeLabel : '')]);
-  if (w.method !== 'wswh') rows.push(['Sheathing', sheathingLabel(ctx.sheathing) + ' (G_a for deflection)']);
+  if (w.method !== 'wswh' && w.method !== 'frame') rows.push(['Sheathing', sheathingLabel(ctx.sheathing) + ' (G_a for deflection)']);
   rows.push(['Redundancy ρ', String(ctx.rho != null ? ctx.rho : '—')]);
-  if (w.method !== 'wswh') {
+  if (w.method === 'frame' && w.frame) {
+    rows.push(['Moment frame', 'takes the whole story shear of this line at this story; column forces = gravity by statics ± V·h / L (pinned-base estimate, approximate); ASCE 7-22 Table 12.2-1: R = ' + w.frame.R + ', Ω₀ = ' + w.frame.omega0 + ', C_d = ' + w.frame.Cd + ' (information; the Ω₀ combinations use the project Ω₀ ' + w.frame.projectOmega0 + ')']);
+  } else if (w.method !== 'wswh') {
     const basis = w.nailingBasis === 'manual' ? 'manual ✎' : w.nailingBasis === 'drift' ? 'auto — governed by drift (strength: ' + ((w.strengthNailing && w.strengthNailing.label) || '?') + ')' : 'auto — governed by strength';
     rows.push(['Nailing', (w.nailing ? w.nailing.label : '?') + ' — ' + basis]);
   }
@@ -396,7 +398,7 @@ function nextLighter(anc, floorSpan, thickness) {
 }
 // ctx: { floorSpan, lineThickness, grade, wallIn }
 export function hardwareTraceRows(w, ctx = {}) {
-  if (w.method === 'wswh') return [];
+  if (w.method === 'wswh' || w.method === 'frame') return [];
   const dem = w.hwDemand || { tL: w.governingTensionLeft, tR: w.governingTensionRight, cL: w.governingComprLeft, cR: w.governingComprRight };
   const d = ctx.wallIn || {};
   const rows = [];
