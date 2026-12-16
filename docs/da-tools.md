@@ -102,6 +102,30 @@ return to zero (a step / overhang narrower than the diaphragm), or a wall above 
 Checked 2026-12-16: book doc unchanged (649 values), all 26 local DA items identical apart from the new rows, full
 `npm test` green.
 
+## 5. First draft from the outline and the walls — `scripts/da/daDraft.mjs`
+
+```
+node scripts/da/daDraft.mjs 26032 Roof                  # draft, rank, print the best layout (nothing saved)
+node scripts/da/daDraft.mjs 26032 Roof --out draft.txt  # … as a layout file for daTry
+node scripts/da/daDraft.mjs 26032 Roof --write          # … save it to the local item (replaces the layout)
+```
+
+Follows the modelling guide (rules 1–7; `scripts/da/lib/draft.mjs`): bands across the depth where the sheathed width
+changes (and where bounded wall-line grids end); one diaphragm per bay between the wall lines of a band group; a
+chord-step TD at every edge step (full depth, deeper side, ≤ 4:1, snapped to a grid); an offset-line strut TD where a
+grid of an offset line runs inside the diaphragm supported on its partner; collectors of the walls above on the
+extent of the diaphragm under them. Where the guide leaves a choice (a one-line band: join a neighbour or a partner
+line; sheathing past a group's outer line: overhang or a neighbour's bay) every combination is run by the engine, the
+`closure-why` "split at line L" repair is applied, and the candidates are ranked: no errors, closes, real wall lines
+over wall-less supports, less overhang, fewer TDs. A TD with an overhang waits for **your** cantilever review — the
+draft never ticks it (it is ranked as if reviewed and says which TDs need it).
+
+Checked 2026-12-16 against the engineers' own layouts (local DB): same line forces on 26032 Roof and 2nd Floor,
+26994–26997, book Ex 3.3 / 3.5 / 4.1 / 4.3 / 8.1; 26999 2nd closes with slightly different forces. Not yet: 26998 /
+26993 (many offset lines and bounded grids — supports that do not cross some diaphragms), 26999 Roof (one run open),
+openings inside a diaphragm's depth (Ex 5.1), struts between two TDs (Ex 4.2, 8.4). A draft is a starting point to
+review, not a design.
+
 ## Settings
 
 - `DA_DB_CONTAINER` — the local database container (default `supabase_db_engineer-service-calculator`).
@@ -116,5 +140,4 @@ settle and a second run changes nothing, project-order rows skipped, the import 
 
 ## Not built yet (plan, see the DA backlog)
 
-- A **first-draft layout** from the outline and the walls (modelling guide rules 1–7), then check → fix → check.
 - A project skill with the modelling rules, the repair patterns and these commands.

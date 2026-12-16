@@ -8,6 +8,7 @@ const { currentOutputs } = await import('../src/results.js');
 const { parseLayout, dumpLayout, applyLayout, idMaker, LayoutError } = await import('../scripts/da/lib/layout.mjs');
 const { recalc, settleLinks, canon, summarizeDa, findDa, swdOf } = await import('../scripts/da/lib/project.mjs');
 const { remapExport } = await import('../scripts/da/lib/importRows.mjs');
+const { draftLayout } = await import('../scripts/da/lib/draft.mjs');
 const { buildProjectExport, exportFileName, EXPORT_FORMAT } = await import('../src/projectExport.js');
 
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -161,6 +162,23 @@ test('why a run is open (engine check closure-why): parts add up to the residual
   // a model that closes has no such row, and the closure check itself is unchanged
   const ok = run(its, it);
   assert.ok(!ok.checks.some(c => c.code === 'closure-why'));
+});
+
+test('first draft from outline + walls (26997 Horizontal Offset Walls): both levels close and balance, review never ticked', () => {
+  const its = ['hov-swd.json', 'hov-roof.json', 'hov-2nd.json'].map(f => { const j = load(f); return { id: j.id, type: j.type, customName: '', schemaVersion: j.schemaVersion, inputs: clone(j.inputs), outputs: {} }; });
+  recalc(its);
+  for (const da of its.filter(i => i.type === 'diaphragm_analysis')) {
+    const { best } = draftLayout(da, its);
+    const o = best.oReviewed;
+    assert.ok(!(o.errors || []).length, (o.errors || []).map(e => e.code).join(','));
+    const cl = o.checks.filter(c => c.code === 'closure');
+    assert.ok(cl.length && cl.every(c => c.ok), cl.map(c => c.msg).join(' | '));
+    const eq = o.checks.filter(c => c.code === 'equilibrium');
+    assert.ok(eq.length && eq.every(c => c.ok), eq.map(c => c.msg).join(' | '));
+    assert.ok((o.lineForces || []).some(l => l.E > 0), 'the draft carries load');
+    // the draft never ticks the engineer's cantilever review
+    assert.ok(best.inputs.tds.every(t => !t.engineer || t.engineer.cantileverOk !== true));
+  }
 });
 
 console.log(`${passed} passed`);
