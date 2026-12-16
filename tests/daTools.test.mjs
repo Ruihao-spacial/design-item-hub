@@ -8,7 +8,7 @@ const { currentOutputs } = await import('../src/results.js');
 const { parseLayout, dumpLayout, applyLayout, idMaker, LayoutError } = await import('../scripts/da/lib/layout.mjs');
 const { recalc, settleLinks, canon, summarizeDa, findDa, swdOf } = await import('../scripts/da/lib/project.mjs');
 const { remapExport } = await import('../scripts/da/lib/importRows.mjs');
-const { draftLayout } = await import('../scripts/da/lib/draft.mjs');
+const { draftLayout } = await import('../src/modules/daDraft.js');
 const { buildProjectExport, exportFileName, EXPORT_FORMAT } = await import('../src/projectExport.js');
 
 const clone = v => JSON.parse(JSON.stringify(v));

@@ -110,7 +110,7 @@ node scripts/da/daDraft.mjs 26032 Roof --out draft.txt  # … as a layout file f
 node scripts/da/daDraft.mjs 26032 Roof --write          # … save it to the local item (replaces the layout)
 ```
 
-Follows the modelling guide (rules 1–7; `scripts/da/lib/draft.mjs`): bands across the depth where the sheathed width
+Follows the modelling guide (rules 1–7; `src/modules/daDraft.js`, shared with the app's Auto draft button): bands across the depth where the sheathed width
 changes (and where bounded wall-line grids end); one diaphragm per bay between the wall lines of a band group; a
 chord-step TD at every edge step (full depth, deeper side, ≤ 4:1, snapped to a grid); an offset-line strut TD where a
 grid of an offset line runs inside the diaphragm supported on its partner; collectors of the walls above on the
@@ -125,6 +125,22 @@ Checked 2026-12-16 against the engineers' own layouts (local DB): same line forc
 26993 (many offset lines and bounded grids — supports that do not cross some diaphragms), 26999 Roof (one run open),
 a wall-less collector line shared by the bands above and below (Ex 8.4). A draft is a starting point to
 review, not a design.
+
+### In the app: Plan tab → Auto draft layout
+
+The same draft from the DA page (user 2026-12-16; `src/modules/daDraftPanel.js`, run in a worker `daDraftWorker.js`):
+
+- pick **↕ y only / ↔ x only / Both**, then **Draft**. A direction not drafted keeps its diaphragms, TDs and
+  walls-above collectors; drafted TD marks are numbered after the kept ones.
+- if a drafted direction already has diaphragms or TDs, a pop-up asks before replacing them.
+- while it runs: layouts tried per direction, and **Cancel**. Time limit 30 s per direction; past it the layouts tried
+  so far are ranked and a note says so (26998 takes 40–135 s in full).
+- the **top 3 layouts** of each direction as cards (closes / runs open, diaphragms, TDs, overhang, supports without
+  walls, TDs to review, splits added). Option 1 is applied; a click swaps another one in.
+- nothing is saved until **Calculate & Save**; **Undo draft** puts the layout back as it was.
+- the cantilever review is never ticked: the TDs that need it are listed.
+
+The card figures come from the one-direction trial run (the other direction as it was, or drafted first).
 
 ## Settings
 

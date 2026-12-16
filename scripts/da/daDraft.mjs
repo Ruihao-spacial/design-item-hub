@@ -5,12 +5,12 @@
 //   node scripts/da/daDraft.mjs <project> <level> --out draft.txt  … and write the best layout as a layout file
 //   node scripts/da/daDraft.mjs <project> <level> --write          … and save it to the local item (replaces the layout)
 //
-// Rules and choices: scripts/da/lib/draft.mjs. Then refine with daTry and save; run recalcProject for the chain.
+// Rules and choices: src/modules/daDraft.js. Then refine with daTry and save; run recalcProject for the chain.
 import fs from 'node:fs';
 import { getModule } from '../../src/modules/registry.js';
 import { loadProject, saveItems, localUser } from './lib/localDb.mjs';
 import { dumpLayout } from './lib/layout.mjs';
-import { draftLayout } from './lib/draft.mjs';
+import { draftLayout } from '../../src/modules/daDraft.js';
 import { summarizeDa, findDa, swdOf, levelName, saveLabel } from './lib/project.mjs';
 
 const args = process.argv.slice(2);
