@@ -80,7 +80,8 @@ collector and drag force, with a closure check on each member.
   columns x, y1, y2) and **E-W grids ↔** (y = const; y, x1, x2); "+ Grid" adds to the open tab, a grid picked on the
   plan opens its tab. **A grid may stop early**: `grids[].from / to` = its extent along the grid (blank = across the
   whole plan; old items open with both blank, nothing changes). A bounded grid is drawn and snapped over its extent only
-  (bubble at each bounded end). Error `grid-extent` when a wall runs past the end of its grid, or a diaphragm support,
+  (bubble at each bounded end). A diaphragm / TD edge, outline corner or wall end snapped to a grid stores the grid's
+  exact value (e.g. 18.4375); other points are rounded to 0.01 ft (2026-12-15). Error `grid-extent` when a wall runs past the end of its grid, or a diaphragm support,
   TD support / load line / overhang tip does not reach across the diaphragm / TD; `grid-off-plan` also when the extent
   misses the outline; Auto TD load lines skip a grid that stops before the TD edge. Helpers `gridReaches`,
   `gridCovers` (tdGeometry). Tests `tests/diaphragmAnalysisGrids.test.mjs`. Next: Shear Wall Design sees only the grids
