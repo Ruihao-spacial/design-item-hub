@@ -258,6 +258,12 @@ under new ids), `daDraft` (first-draft layout from the outline and walls — a f
 The DA engine adds a `closure-why` check: for each open member run, the residual split by source and likely causes
 (information only). Tests: `node tests/daTools.test.mjs` (12; not in `npm test`).
 
+**Auto draft layout** (2026-12-16, PR #15): the same draft from the DA page, Plan tab (top). Pick ↕ y only / ↔ x only /
+Both (the other direction kept); a pop-up asks before replacing; runs in a worker (progress, Cancel, 30 s per direction);
+the top 3 layouts per direction as cards, option 1 applied, a click swaps another in; nothing saved until Calculate &
+Save; Undo draft. Code `src/modules/daDraft.js` (moved from `scripts/da/lib/draft.mjs`), `daDraftPanel.js`,
+`daDraftWorker.js`; test `tests/daAutoDraft.test.mjs` (in `npm test`). Guide `docs/da-tools.md` §5.
+
 ## Names in order (2026-12-15)
 Every grid dropdown in Diaphragm Analysis and Shear Wall Design lists grids in natural name order (1, 1.5, 1.7, 2, 10 …
 A, A.8, B; `src/naturalSort.js`). SWD Setup → Lateral Loading has one tab per direction with its lines in that order; a
@@ -287,7 +293,7 @@ Diaphragm to LRS is the reference implementation (`diaphragmToLrsMigrate.js`, `n
 ## Known limitations / open items
 
 - **Diaphragm to LRS**: guide `docs/diaphragm-to-lrs.md`, backlog `docs/diaphragm-to-lrs-backlog.md` (start with "Next session — start here").
-- **Shear Wall Design backlog**: see `docs/shear-wall-backlog.md` (start with "Next session — start here"; updated 2026-12-17: PR #14 perpendicular beam + moment frame open — user browser checklist, then merge).
+- **Shear Wall Design backlog**: see `docs/shear-wall-backlog.md` (start with "Next session — start here"; updated 2026-12-17: PR #14 perpendicular beam + moment frame merged 2026-12-16 — user browser checklist still to do).
 - **Diaphragm Analysis backlog**: see `docs/diaphragm-analysis-backlog.md` ("Next session — start here", updated 2026-12-15: export review, adjacent load on an offset wall line; TD load fixes V3–V6 merged; rule: fixes in method terms, the member-run closure stays an independent check).
 - **PDF export** (`src/pdf.js`, all calculators): rebuilt at every click from the saved inputs (results recalculated; unsaved edits are not printed); a new result shows only where the module's `pdfSections` prints it. Project print (project page → Print Project…) puts the ticked calculations in one PDF. The Export PDF button sits in a toolbar at the top of every calculator (`itemForm.js`); a module that declares `pdfOptions = { key, label, options }` gets a report dropdown next to it (Shear Wall: Summary / Detailed). Sections may set `heading` (large wall-line title), `landscape`, `pageBreakBefore`; table cells may be `{ t, color }`; text supports `_{…}` subscripts and Greek / arrow / math signs (drawn with the PDF Symbol font).
 

@@ -21,6 +21,10 @@ Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-c
   TD on a substituted support), 26999 Roof (offer joining a wall-less band to each neighbour group — layout that closes
   found), Ex 8.4 (needs a rule for a wall-less collector line shared by the bands above / below — user decision).
 - Not done (user: no need): `tests/daTools.test.mjs` in `npm test`; removing worktree `design-item-hub-tools`.
+- **Auto draft layout button** (user 2026-12-16, PR #15 merged 3559b2a): Plan tab → pick y / x / both, pop-up before
+  replacing, top 3 options per direction (cards), worker with Cancel and a 30 s limit per direction, Undo draft, nothing
+  saved until Calculate & Save. Guide `docs/da-tools.md` §5. **Not yet tried in a browser** — next: the user tries it
+  on a real item (26032 Roof, 26996 2nd); 26998 hits the 30 s limit (its full draft takes 43 s / 135 s).
 - Project 26032 "653 Melville": production has the Roof as the user drew it (x line 3 open by −42 lb) and the 2nd Floor
   without the opening; the local copy has the fix (split the E / C.3 bay at line 3) and the opening OP1 (2.33–14.25 ×
   26.95–35.23, D2 ↕ on 3 / 3.9). Applying them to production awaits the user.

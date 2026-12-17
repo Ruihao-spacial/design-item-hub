@@ -20,14 +20,14 @@ the local DB (README, Tests).
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
 ## Next session — start here (set 2026-12-17)
-**State 2026-12-17:** branch `swd-mf-crossbeam`, **PR #14 open** (66d6367 + docs; also carries the docs branch
-d0d2ab2 — DA tools state). npm test green. Built 2026-12-16 (user list): **perpendicular beam** under a wall (beam into
+**State 2026-12-17:** **PR #14 merged 2026-12-16** (66d6367, master 6a7f8d8); its docs commits (d0d2ab2, 6e6a645) went to master via the
+docs PR of 2026-12-17. npm test green. Built 2026-12-16 (user list): **perpendicular beam** under a wall (beam into
 / out of the page, `line.crossBeams`, receiver `cross_beam`, reported per combination incl. Ω₀, beam design deferred,
 deep ⊠ section under the floor line) and **steel moment frame** (wall type `smf`, design deferred: takes the whole
 story shear of its line, column forces ± V·h/L, any story, frame beam receiver `frame_beam`); DA effects (frame like a
 wall, takes an offset group, "frame" instead of plf). Decisions, files and proof: `docs/swd-moment-frame-cross-beam.md`.
 Freeze baseline rewritten 2026-12-16 (toolbar button only; DB 42 items + 26 DA items checked identical).
-**Next:** user runs the browser checklist in that doc → fixes from it → merge PR #14 → browser check after deploy.
+**Next:** user runs the browser checklist in that doc (merged without it) → fixes from it → browser check after deploy.
 Possible follow-ups (not asked yet): engineer-typed shares when two frames share a story; frame drift from a typed
 stiffness; perpendicular beam width (today ±0.1 ft).
 
