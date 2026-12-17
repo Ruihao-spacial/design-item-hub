@@ -79,15 +79,17 @@ const openForm = () => {
   const box = document.createElement('div');
   let saved = 0, changed = 0, last = null;
   da.renderForm(box, clone(second.inputs), inp => { saved++; last = clone(inp); }, its, () => { changed++; }, { itemId: second.id });
+  assert.ok(!box.querySelector('[data-autodraft]'), 'not on the Grids & outline page');
+  box.querySelector('[data-page="diaphragms"]').dispatchEvent(new window.Event('click'));
   return { box, get saved() { return saved; }, get changed() { return changed; }, get last() { return last; } };
 };
 const q = (box, s) => box.querySelector(s);
 const fire = n => n.dispatchEvent(new window.Event('click'));
 const counts = box => /(\d+) diaphragms · (\d+) TDs/.exec(box.textContent).slice(1).map(Number);
 
-await test('page: Plan tab has the panel; asks before replacing; No leaves the layout', async () => {
+await test('page: Diaphragms & TDs page has the panel (under the page tabs); asks before replacing; No leaves the layout', async () => {
   const f = openForm();
-  assert.ok(q(f.box, '[data-autodraft]'), 'panel on the Plan tab');
+  assert.ok(q(f.box, '[data-autodraft]'), 'panel on the Diaphragms & TDs page');
   let asked = null;
   window.confirm = m => { asked = m; return false; };
   fire(q(f.box, '[data-draftgo]'));

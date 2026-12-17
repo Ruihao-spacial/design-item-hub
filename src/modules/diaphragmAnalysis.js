@@ -671,7 +671,7 @@ export const diaphragmAnalysis = {
     let senseMode = 'entered'; // Analysis tab: 'entered' | 'reversed' | 'envelope' (user 2026-11-10, both senses analysed)
     let comboBasis = null; // Analysis tab load combination 'LRFD' | 'ASD' (null = Setup → General design basis)
     const viewZoom = { zoom: 1, panX: 0, panY: 0 }; // Analysis tab zoom / pan, shared by every view and case
-    const draftState = newDraftState(); // Plan tab → Auto draft layout (daDraftPanel.js)
+    const draftState = newDraftState(); // Plan tab → Diaphragms & TDs → Auto draft layout (daDraftPanel.js)
     let results = calcAll(inputs, refs);
 
     function refresh(inputsChanged) {
@@ -1009,9 +1009,9 @@ export const diaphragmAnalysis = {
           if (it && it.inputs) applyGridShare(inputs, { grids: sharedGrids(it.inputs) });
           refresh(true);
         } };
-      box.appendChild(renderDraftPanel({ inputs, state: draftState, selfId, projectItems, refresh }));
       box.appendChild(renderPlanEditor({ inputs, plan, errors: results.errors, warnings: results.warnings, state: ed, refresh, wallsLinked: !!refs.wallSource,
-        loadCases: results.analysis && results.analysis.cases, q: results.q, notClosed: notClosedOf(results) }));
+        loadCases: results.analysis && results.analysis.cases, q: results.q, notClosed: notClosedOf(results),
+        draftPanel: () => renderDraftPanel({ inputs, state: draftState, selfId, projectItems, refresh }) }));
       box.appendChild(el('p', { style: { fontSize: '0.78rem', color: 'var(--ink-tertiary)', marginTop: '0.4rem' } },
         'ΣA = ' + f2(results.sumA) + ' sf · ' + results.counts.grids + ' grids · ' + results.counts.openings + ' openings · ' + results.counts.walls + ' walls · ' + results.counts.diaphragms + ' diaphragms · ' + results.counts.tds + ' TDs'));
       return box;

@@ -1,4 +1,4 @@
-// Auto draft layout (DA Plan tab, user 2026-12-16): draft the diaphragms and TDs of y, x or both from the outline and
+// Auto draft layout (DA Plan tab → Diaphragms & TDs page, under the page tabs; user 2026-12-16, moved 2026-12-17): draft the diaphragms and TDs of y, x or both from the outline and
 // the walls (daDraft.js), show the top 3 layouts of each direction, the first one applied; a click swaps another in.
 // Asks before it replaces a direction that has diaphragms or TDs. Nothing is saved until Calculate & Save; Undo draft
 // puts the layout back as it was before the draft.
