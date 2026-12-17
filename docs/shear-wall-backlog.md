@@ -19,8 +19,24 @@ the local DB (README, Tests).
   grid layer on the elevation). It is inactive unless adopted; no schema bump (new fields `inputs.planLink`,
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
-## Next session — start here (set 2026-12-14, end of session)
-**Round 2026-12-14 (user list of 7 + review rounds 2026-12-15; branch `swd-da-round-2026-12b` off PR #11, committed 142b2db and pushed 2026-12-15, no PR yet — open it after PR #11 is merged):** item 7 T/C preview,
+## Next session — start here (set 2026-12-17)
+**State 2026-12-17:** **PR #14 merged 2026-12-16** (66d6367, master 6a7f8d8); its docs commits (d0d2ab2, 6e6a645) went to master via the
+docs PR of 2026-12-17. npm test green. Built 2026-12-16 (user list): **perpendicular beam** under a wall (beam into
+/ out of the page, `line.crossBeams`, receiver `cross_beam`, reported per combination incl. Ω₀, beam design deferred,
+deep ⊠ section under the floor line) and **steel moment frame** (wall type `smf`, design deferred: takes the whole
+story shear of its line, column forces ± V·h/L, any story, frame beam receiver `frame_beam`); DA effects (frame like a
+wall, takes an offset group, "frame" instead of plf). Decisions, files and proof: `docs/swd-moment-frame-cross-beam.md`.
+Freeze baseline rewritten 2026-12-16 (toolbar button only; DB 42 items + 26 DA items checked identical).
+**Next:** user runs the browser checklist in that doc (merged without it) → fixes from it → browser check after deploy.
+Possible follow-ups (not asked yet): engineer-typed shares when two frames share a story; frame drift from a typed
+stiffness; perpendicular beam width (today ±0.1 ft).
+
+## Previous start-here (set 2026-12-14, updated 2026-12-15 end of session)
+**State 2026-12-15 (end of session):** PR #11, #12 and #13 merged to master (4ad74fe); npm test green, book doc unchanged. Old branches and worktrees deleted (local + GitHub); only `master` remains (+ GitHub `diaphragm-analysis`, 6 unmerged old commits, kept). Start new work on a new branch off master.
+**Fixes 2026-12-15 (cd463b1, in PR #12):** (a) a plan edge / corner / wall end snapped to a grid keeps the grid's exact value (`onGrid` in `tdPlanEditor.js`; was rounded to 0.01 ft — prod 26031 "DA - Roof" E1: grid B 18.4375 vs D2 edge 18.44); (b) input widths (every number box fits -10.11 / 7.654, `styles.css`); (c) ELF follows the linked Base Shear "Flexible diaphragm" (no second Ω₀ reduction, `omega0Reduced`).
+**After deploy (user, in the app):** 26031 "DA - Roof": move D2's left edge (and the other 18.44 edges) onto grid B (18.4375) → E1 clears. ELF items with a "Flexible diaphragm (Ω₀ − 0.5)" link notice → Update from linked items (local 26032 ELF is one). 26011-Main 2nd Floor SWD → Update and save (from PR #11).
+SWD freeze baseline rewritten 2026-12-15 (user OK): form hash only, from three wider selects (link selects, "Copy from…").
+**Round 2026-12-14 (user list of 7 + review rounds 2026-12-15; 142b2db, merged with PR #12 2026-12-15):** item 7 T/C preview,
 zoom, Forces / Hardware and the combination are kept when the line changes (`elevationView` in the form, view only);
 item 3 "Ω₀" after the size of a support post sized by Ω₀ ASD (`isOmegaPost`, tool + PDF hardware elevation, legend line
 only on such lines) — SWD freeze changes on 11 lines of 10 repo items (elevation + results, PDF hardware, PDF section
@@ -32,9 +48,8 @@ see README "Round 2026-12-14". Order: no DB change (hidden order row per project
 Also in it (2026-12-15): SWD Setup line table per direction (tabs, lines in name order), line names update their tab
 while typed, every grid dropdown in natural name order (`src/naturalSort.js`). Freeze baseline rewritten (user OK):
 Ω₀ mark, beam-deferred legend, Setup tabs — no results changed.
-**Open (user):** browser check of the round; merge PR #11, then open the PR for `swd-da-round-2026-12b`; after deploy,
-26011-Main 2nd Floor E-W → Update and save. Next session: export review (DA backlog start-here item 1).
-**State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits pushed; npm test green incl. the SWD freeze
+**Open (user):** browser check of the round on production after deploy; 26011-Main 2nd Floor E-W → Update and save. Next session: export review (DA backlog start-here item 1).
+**State (history, 2026-12-14):** PR #11 open then, merged since ( npm test green incl. the SWD freeze
 — baseline rewritten 2026-12-10 with the user's OK, only the form part changed). Not deployed yet.
 **Done this round (details in the 2026-12-10 update below):** blank floor plate depth warning (Ground row a note only);
 mid-wall post wording; red "DA loads not current" panel / badge / PDF (a DA that does not pass is fixed there, Update
