@@ -926,13 +926,14 @@ function drawEdgePreview(overlay, plan, v, d, s) {
 
 // The editor: direction switch, toolbar, drawing, panel. refresh(inputsChanged) redraws (recalculates when true).
 // loadCases / q (optional): the analysis cases, for the w(s) load strip.
-export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, refresh, wallsLinked = false, loadCases = null, q = null, notClosed = null }) {
+export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, refresh, wallsLinked = false, loadCases = null, q = null, notClosed = null, draftPanel = null }) {
   if (wallsLinked && state.tool === 'wall') state.tool = 'select';
   const page = pageOf(state), pageTools = PAGES.find(p => p[0] === page)[2];
   if (state.tool !== 'select' && !pageTools.includes(state.tool)) { state.tool = 'select'; state.pending = []; }
   state.errors = errors || []; // the panel names issues of the other load direction
   const box = el('div', { className: 'td-editor' });
-  // input pages: in the right column, above that page's inputs (user 2026-11-03)
+  // input pages: in the right column, above that page's inputs (user 2026-11-03). draftPanel(): the Auto draft layout
+  // panel, under the page tabs on the Diaphragms & TDs page only (user 2026-12-17)
   const pageBar = el('div', { className: 'td-pages', style: { display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '0.5rem', borderBottom: '1px solid var(--border-light)', paddingBottom: '0.4rem' } },
     ...PAGES.map(([k, label]) => el('button', { type: 'button', 'data-page': k, className: 'btn btn-sm' + (page === k ? ' btn-primary' : ' btn-ghost'),
       onClick() { if (page === k) return; state.page = k; state.tool = 'select'; state.pending = []; state.message = ''; refresh(false); } }, label)));
@@ -1040,7 +1041,7 @@ export function renderPlanEditor({ inputs, plan, errors, warnings = [], state, r
   box.appendChild(el('div', { style: { display: 'flex', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' } },
     el('div', { style: { flex: '1 1 600px', minWidth: 0 } }, drawing, coords, planLegend(),
       renderMessages(groupMessages((errors || []).filter(e => !e.warn), [...(errors || []).filter(e => e.warn), ...(warnings || [])]), state)),
-    el('div', { style: { flex: '0 1 400px', minWidth: '300px' } }, pageBar, page === 'diaphragms' ? dirBar : null, renderPanel(inputs, plan, state, refresh, wallsLinked))));
+    el('div', { style: { flex: '0 1 400px', minWidth: '300px' } }, pageBar, page === 'diaphragms' && draftPanel ? draftPanel() : null, page === 'diaphragms' ? dirBar : null, renderPanel(inputs, plan, state, refresh, wallsLinked))));
   return box;
 }
 

@@ -126,9 +126,9 @@ Checked 2026-12-16 against the engineers' own layouts (local DB): same line forc
 a wall-less collector line shared by the bands above and below (Ex 8.4). A draft is a starting point to
 review, not a design.
 
-### In the app: Plan tab → Auto draft layout
+### In the app: Plan tab → Diaphragms & TDs → Auto draft layout
 
-The same draft from the DA page (user 2026-12-16; `src/modules/daDraftPanel.js`, run in a worker `daDraftWorker.js`):
+The same draft from the DA page, under the page tabs of the Diaphragms & TDs page (user 2026-12-16, moved there 2026-12-17; `src/modules/daDraftPanel.js`, run in a worker `daDraftWorker.js`):
 
 - pick **↕ y only / ↔ x only / Both**, then **Draft**. A direction not drafted keeps its diaphragms, TDs and
   walls-above collectors; drafted TD marks are numbered after the kept ones.
