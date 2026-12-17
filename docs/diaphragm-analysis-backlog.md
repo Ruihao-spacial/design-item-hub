@@ -3,7 +3,32 @@
 Branch `diaphragm-analysis` (off `master` 71cdfb5; module renamed from Transfer Diaphragm 2026-10-29). Plan: `~/.claude/plans/read-the-md-files-composed-kite.md` (approved 2026-10-29).
 Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-cases.md`.
 
-## Next session — start here (set 2026-12-14, end of session)
+## Moment frames from Shear Wall Design — 2026-12-16 (PR #14, branch `swd-mf-crossbeam`)
+- A steel moment frame in SWD (wall row `systemType 'smf'`) reaches DA like a wall: blue on the plan ("MF-1 SMF frame"),
+  Walls table "moment frame", info note `link-frame` (R / Ω₀ / C_d of a combination of systems — the tool changes none).
+- On its own line it takes the line force (SWD's shares); in an offset line of resistance the frames take the whole
+  group force, the walls none (`swdWallShares` groups); collector unloads along the bay like a wall; tables / PDF print
+  "frame" instead of plf. Walls above, TD inputs and DA ↔ SWD status treat it as a wall (no change).
+- Proof: book doc unchanged, all 26 local DA items identical. Test `tests/daMomentFrame.test.mjs`. Guide
+  `docs/swd-moment-frame-cross-beam.md`.
+
+## DA tools — state 2026-12-16 (PR #13 merged, 4ad74fe)
+- Built and merged: `scripts/da/` daTry / recalcProject / importProject / daDraft, Export Project (JSON) button, engine
+  check `closure-why` (open run → residual by source + likely causes; no value changes). Guide `docs/da-tools.md`.
+- daDraft is a **first attempt** (user 2026-12-16: "no need to be perfect, the user can fix"): matches the engineers'
+  line forces on 26032 (both levels), 26994–26997, book Ex 3.3 / 3.5 / 4.1 / 4.2 / 4.3 / 5.1 / 8.1. Still open, not to be
+  chased unless asked: 26998 / 26993 (strut TD from the neighbouring diaphragm edge with manual multi-load lines; kind-2
+  TD on a substituted support), 26999 Roof (offer joining a wall-less band to each neighbour group — layout that closes
+  found), Ex 8.4 (needs a rule for a wall-less collector line shared by the bands above / below — user decision).
+- Not done (user: no need): `tests/daTools.test.mjs` in `npm test`; removing worktree `design-item-hub-tools`.
+- Project 26032 "653 Melville": production has the Roof as the user drew it (x line 3 open by −42 lb) and the 2nd Floor
+  without the opening; the local copy has the fix (split the E / C.3 bay at line 3) and the opening OP1 (2.33–14.25 ×
+  26.95–35.23, D2 ↕ on 3 / 3.9). Applying them to production awaits the user.
+
+## Next session — start here (set 2026-12-14, updated 2026-12-15 end of session)
+**State 2026-12-15 (end of session):** PR #11, #12 and #13 merged to master (4ad74fe); npm test green, book doc unchanged. Old branches and worktrees deleted (local + GitHub); only `master` remains (+ GitHub `diaphragm-analysis`, 6 unmerged old commits, kept). Start new work on a new branch off master.
+**Fixes 2026-12-15 (cd463b1, in PR #12):** (a) a plan edge / corner / wall end snapped to a grid keeps the grid's exact value (`onGrid` in `tdPlanEditor.js`; was rounded to 0.01 ft — prod 26031 "DA - Roof" E1: grid B 18.4375 vs D2 edge 18.44); (b) input widths (every number box fits -10.11 / 7.654, `styles.css`); (c) ELF follows the linked Base Shear "Flexible diaphragm" (no second Ω₀ reduction, `omega0Reduced`).
+**After deploy (user, in the app):** 26031 "DA - Roof": move D2's left edge (and the other 18.44 edges) onto grid B (18.4375) → E1 clears. ELF items with a "Flexible diaphragm (Ω₀ − 0.5)" link notice → Update from linked items (local 26032 ELF is one). 26011-Main 2nd Floor SWD → Update and save (from PR #11).
 **Next session (set 2026-12-15, user):**
 1. **Export review (round item 4)** — the user reviews how Export PDF / Print Project follow new features, with Claude:
    which inputs and results each module's `pdfSections` prints, what a new feature must add there, and any gaps found.
@@ -28,13 +53,12 @@ Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-c
    neighbours unchanged), a wall line inside a diaphragm that is not its support (+1,000 lb on that line), full depth or
    between two grids; also edge support lines and free ends (26998 Roof O, A, M, P). Refused with a message: offset wall
    lines (item 2 above).
-**Round 2026-12-14 item 1 (branch `swd-da-round-2026-12b`, committed 142b2db, pushed 2026-12-15; PR after #11 merges):** loads from an adjacent diaphragm
+**Round 2026-12-14 item 1 (142b2db, merged with PR #12 2026-12-15):** loads from an adjacent diaphragm
 (guide section "Loads from an adjacent diaphragm"; `tdAdjacentLoads.js`). User rules: entered in kips at 1.0E / 1.0W;
 × k_D / k_C like the own load, never Ω₀; applied as a line load (klf) on a grid between two cross grids (review 12-15). Book doc unchanged
 (649 values), items without point loads unchanged (no field added). 2026-12-15: loads on a support line / wall line /
 free end work; offset wall lines refused. Open: 26998 Roof grid 9E (narrow free end of D6) does not close (250 lb on 4 lines).
-**State:** branch `swd-da-round-2026-12`, **PR #11 → master open** (7 commits, all pushed; npm test green, book doc 649 /
-649 unchanged). Not deployed: production runs the old code until PR #11 is merged.
+**State (history, 2026-12-14):** PR #11 was open then — merged since (see State 2026-12-15 above).
 **Done this round (details below, items 5 and 6):** TD pass-through warning (6a); V3 net chord force at a line shared by
 two diaphragms (26998 TD4 closes at any load); V4 a wall inside a TD counted once for `both` + automatic load line for it
 (26011-Main TD7 closes with every setting — checked read-only on production); V5 automatic load lines skip a wall behind

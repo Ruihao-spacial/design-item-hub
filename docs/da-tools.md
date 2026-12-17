@@ -5,7 +5,7 @@ Three small commands for working on Diaphragm Analysis (DA) layouts quickly. The
 through the app's own save function (`public.save_item`), so a saved item keeps its revision history and its title,
 exactly like **Calculate & Save** in the app. Nothing is saved unless `--write` is given.
 
-Built 2026-12-15 (branch `da-tools`) from the project 26032 work: the roof chord fix (split the E / C.3 bay at line 3)
+Built 2026-12-15 (branch `da-tools`, merged to master with PR #13 the same day) from the project 26032 work: the roof chord fix (split the E / C.3 bay at line 3)
 and the 2nd-floor opening were found with one-off scripts; these commands make that a few minutes' work.
 
 ## 1. Try layouts — `scripts/da/daTry.mjs`
