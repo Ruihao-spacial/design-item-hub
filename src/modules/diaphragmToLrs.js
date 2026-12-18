@@ -506,8 +506,8 @@ export const diaphragmToLrs = {
       bad.length ? '⚠ Checks NG: ' + bad.join(', ') : '✓ All checks pass'));
   },
 
-  pdfSections(inputs, outputs) {
-    return diaphragmPdfSections(inputs, calcAll(inputs));
+  pdfSections(inputs, outputs, ctx) {
+    return diaphragmPdfSections(inputs, calcAll(inputs), ctx);
   },
 };
 

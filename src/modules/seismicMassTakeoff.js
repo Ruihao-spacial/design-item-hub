@@ -1,4 +1,5 @@
 import { el, clearEl, numOrBlank, sameNumber } from '../utils.js';
+import { fmt } from '../pdfFormat.js';
 
 let nextLevelId = 1;
 let nextRowId = 1;
@@ -464,60 +465,103 @@ export const seismicMassTakeoff = {
     container.appendChild(el('div', { className: 'table-scroll' }, tbl));
   },
 
-  pdfSections(inputs, outputs) {
+  pdfSections(inputs, outputs, ctx) {
     const sections = [];
     const perLevel = outputs && outputs.perLevel ? outputs.perLevel : [];
+    const levels = inputs.levels || [];
 
-    // Summary table
+    // Drop columns that are blank in every row (guide §6). `blankable` maps column index -> the value it prints for "nothing".
+    const pruneTable = (headers, rows, blankable, colWidths) => {
+      const keep = headers.map((h, i) => !(i in blankable) || rows.some(r => r[i] !== '' && r[i] !== blankable[i]));
+      const w = colWidths.filter((_, i) => keep[i]);
+      const sum = w.reduce((a, b) => a + b, 0);
+      return { headers: headers.filter((_, i) => keep[i]), rows: rows.map(r => r.filter((_, i) => keep[i])), colWidths: w.map(x => x / sum), roomy: true };
+    };
+    const name = (r) => r.element || '(unnamed)';
+    const lvlName = (level, idx) => level.name || 'Level ' + (idx + 1);
+
+    // Linked Flat Load item (guide §4): its name in this print and its assemblies, for the psf values copied from it
+    const flId = inputs.refs && inputs.refs.flatLoadSource;
+    const flItem = flId && ctx && ctx.items ? ctx.items.find(it => it.id === flId) : null;
+    const flSource = flId ? ((ctx && ctx.source ? ctx.source(flId) : null) || 'Flat Load Calculator') : null;
+    const flTabs = flItem ? ((flItem.outputs && flItem.outputs.perTab) || (flItem.inputs && flItem.inputs.tabs) || []) : [];
+    const asmName = (row) => {
+      if (!row.refKey) return '';
+      const t = flTabs.find(x => x.id === row.refKey);
+      return t ? t.name || '(unnamed)' : '(assembly ' + row.refKey + ')';
+    };
+
+    // 1. Design basis: levels and heights, the Flat Load assemblies used and their source
+    const basis = [['Levels', String(levels.length), '', '']];
+    if (inputs.direction && inputs.direction !== 'both') basis.push(['Direction', inputs.direction.toUpperCase() + ' only', '', '']);
+    levels.forEach((level, idx) => {
+      basis.push([lvlName(level, idx) + ' — height above base, h_{x}', fmt.ft(level.hx), 'ft', '']);
+      basis.push([lvlName(level, idx) + ' — story height, h_{sx}', fmt.ft(level.floorHeight), 'ft', '']);
+    });
+    const used = new Map(); // refKey -> psf copied (first row that uses it)
+    for (const level of levels) for (const r of [...(level.areaMasses || []), ...(level.lineMasses || [])]) if (r.refKey && !used.has(r.refKey)) used.set(r.refKey, r.psf);
+    used.forEach((psf, key) => basis.push([asmName({ refKey: key }) + ' — lateral dead load', fmt.psf(psf), 'psf', 'from ' + flSource]));
+    basis.push(['Effective seismic weight W', 'Σ W_{x}, see summary', '', 'ASCE 7-22 §12.7.2']);
+    sections.push({ title: 'Design basis', table: { headers: ['Parameter', 'Value', 'Unit', 'Ref'], rows: basis, colWidths: [0.36, 0.24, 0.07, 0.33], roomy: true } });
+
+    // 2. Method, each equation with one worked row (the first area and line rows)
+    const method = ['W_{area} = A × w × f_{slope} / 1000;  f_{slope} = √(1 + (rise / 12)^{2})  (area measured on plan)'];
+    const am = levels.flatMap(l => l.areaMasses || [])[0];
+    if (am) method.push('Worked: ' + name(am) + ': ' + numOrBlank(am.area) + ' × ' + fmt.psf(am.psf) + ' × ' + fmt.coef(slopeFactor(am.slope)) + ' / 1000 = ' + fmt.kip(areaWeight(am)) + ' kip');
+    method.push('W_{line} = L × w × h_{trib} / 1000');
+    const lm = levels.flatMap(l => l.lineMasses || [])[0];
+    if (lm) method.push('Worked: ' + name(lm) + ': ' + numOrBlank(lm.length) + ' × ' + fmt.psf(lm.psf) + ' × ' + fmt.ft(lm.tribHeight) + ' / 1000 = ' + fmt.kip(lineWeight(lm)) + ' kip');
+    method.push('W_{x} = Σ W_{area} + Σ W_{line} + Σ W_{point};  W = Σ W_{x}');
+    sections.push({ title: 'Method', text: method.join('\n') });
+
+    // 3. Per level (repeated block): area, line and point masses
+    levels.forEach((level, idx) => {
+      sections.push({ heading: lvlName(level, idx) });
+      if ((level.areaMasses || []).length > 0) {
+        sections.push({
+          title: 'Area masses',
+          table: pruneTable(['Element', 'A (sf)', 'Slope', 'f_{slope}', 'w (psf)', 'Assembly (Flat Load)', 'W (kip)', 'Comments'],
+            level.areaMasses.map(r => [name(r), numOrBlank(r.area), r.slope ? r.slope + ':12' : '', r.slope ? fmt.coef(slopeFactor(r.slope)) : '', fmt.psf(r.psf), asmName(r), fmt.kip(areaWeight(r)), r.comments || '']),
+            { 2: '', 3: '', 5: '', 7: '' }, [0.17, 0.1, 0.08, 0.08, 0.09, 0.17, 0.1, 0.21]),
+        });
+      }
+      if ((level.lineMasses || []).length > 0) {
+        sections.push({
+          title: 'Line masses',
+          table: pruneTable(['Element', 'L (ft)', 'w (psf)', 'h_{trib} (ft)', 'Assembly (Flat Load)', 'W (kip)', 'Comments'],
+            level.lineMasses.map(r => [name(r), fmt.ft(r.length), fmt.psf(r.psf), fmt.ft(r.tribHeight), asmName(r), fmt.kip(lineWeight(r)), r.comments || '']),
+            { 4: '', 6: '' }, [0.18, 0.1, 0.1, 0.1, 0.18, 0.1, 0.24]),
+        });
+      }
+      if ((level.pointMasses || []).length > 0) {
+        sections.push({
+          title: 'Point masses',
+          table: pruneTable(['Element', 'W (kip)', 'Comments'],
+            level.pointMasses.map(r => [name(r), fmt.kip(r.weight), r.comments || '']),
+            { 2: '' }, [0.35, 0.15, 0.5]),
+        });
+      }
+    });
+
+    // 4. Summary with Total W, then numbered notes
+    sections.push({ heading: 'Seismic weight summary' + (inputs.direction && inputs.direction !== 'both' ? ' (' + inputs.direction.toUpperCase() + ' direction)' : '') });
+    const total = outputs && outputs.totalSeismicWeight;
     sections.push({
-      title: 'Seismic Mass Summary' + (inputs.direction && inputs.direction !== 'both' ? ' (' + inputs.direction.toUpperCase() + '-Dir)' : ''),
+      title: 'Seismic weight by level',
       table: {
-        headers: ['Level', 'hx (ft)', 'hn (ft)', 'Area (kip)', 'Line (kip)', 'Point (kip)', 'Total (kip)'],
+        headers: ['Level', 'Area (kip)', 'Line (kip)', 'Point (kip)', 'W_{x} (kip)'],
+        colWidths: [0.28, 0.18, 0.18, 0.18, 0.18], roomy: true,
         rows: [
-          ...perLevel.map(lv => [lv.label, lv.hx.toFixed(1), (lv.floorHeight || 0).toFixed(1), lv.areaTotal.toFixed(1), lv.lineTotal.toFixed(1), lv.pointTotal.toFixed(1), lv.seismicWeight.toFixed(1)]),
-          ['Total W', '', '', '', '', '', outputs ? outputs.totalSeismicWeight.toFixed(1) : ''],
+          ...perLevel.map(lv => [lv.label || '(unnamed)', fmt.kip(lv.areaTotal), fmt.kip(lv.lineTotal), fmt.kip(lv.pointTotal), fmt.kip(lv.seismicWeight)]),
+          [{ t: 'Total W = Σ W_{x}', bold: true }, '', '', '', { t: fmt.kip(total), bold: true }],
         ],
       },
     });
-
-    if (inputs.notes) sections.push({ title: 'Notes', text: inputs.notes });
-
-    // Per-level detail
-    (inputs.levels || []).forEach((level, idx) => {
-      const lbl = level.name || 'Level ' + (idx + 1);
-
-      if (level.areaMasses.length > 0) {
-        sections.push({
-          title: lbl + ' — Area Masses',
-          pageBreakBefore: idx === 0 && perLevel.length > 0,
-          table: {
-            headers: ['Element', 'Area (sf)', 'Slope', 'Weight (psf)', 'Weight (kip)', 'Comments'],
-            rows: level.areaMasses.map(r => {
-              const sf = slopeFactor(r.slope);
-              return [r.element || '', numOrBlank(r.area), r.slope ? r.slope + ':12 (×' + sf.toFixed(3) + ')' : '—', numOrBlank(r.psf), areaWeight(r).toFixed(1), r.comments || ''];
-            }),
-          },
-        });
-      }
-      if (level.lineMasses.length > 0) {
-        sections.push({
-          title: lbl + ' — Line Masses',
-          table: {
-            headers: ['Element', 'Length (ft)', 'Weight (psf)', 'Trib Ht (ft)', 'Weight (kip)', 'Comments'],
-            rows: level.lineMasses.map(r => [r.element || '', numOrBlank(r.length), numOrBlank(r.psf), numOrBlank(r.tribHeight), lineWeight(r).toFixed(1), r.comments || '']),
-          },
-        });
-      }
-      if (level.pointMasses.length > 0) {
-        sections.push({
-          title: lbl + ' — Point Masses',
-          table: {
-            headers: ['Element', 'Weight (kip)', 'Comments'],
-            rows: level.pointMasses.map(r => [r.element || '', numOrBlank(r.weight), r.comments || '']),
-          },
-        });
-      }
-    });
+    const notes = [];
+    if (used.size) notes.push('w with an assembly name is the lateral dead load copied from ' + flSource + '.');
+    notes.push('Level totals are rounded to 0.1 kip, the values carried to the ELF calculation.');
+    String(inputs.notes || '').split('\n').map(s => s.trim()).filter(Boolean).forEach(s => notes.push(s));
+    sections.push({ title: 'Notes', text: notes.map((n, i) => (i + 1) + '. ' + n).join('\n') });
 
     return sections;
   },

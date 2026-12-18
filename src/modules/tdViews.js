@@ -45,7 +45,7 @@ const paintPlan = (plan, cs, zs = {}, ov = {}, cls = 'td-view') => {
   const base = newEditorState();
   const state = { ...base, dir: cs.dir, sel: null, zoom: zs.zoom || 1, panX: zs.panX || 0, panY: zs.panY || 0,
     layers: { ...base.layers, walls: ov.walls !== false, above: ov.above !== false } };
-  const d = drawPlan(plan, state, [], { result: true, outlines: ov.outlines !== false });
+  const d = drawPlan(plan, state, [], { result: true, outlines: ov.outlines !== false, print: ov.print ? 'bare' : false }); // PDF: force plans without names
   const layer = svg('g', { class: cls });
   const first = d.group.querySelector('polygon');
   if (first && first.nextSibling) d.group.insertBefore(layer, first.nextSibling); else d.group.appendChild(layer);
@@ -82,6 +82,7 @@ export function drawBasicShear(plan, cs, zs = {}, ov = {}) {
     paint.appendChild(tip(svg('rect', { x: v.sx(r.x1), y: v.sy(r.y2), width: (r.x2 - r.x1) * v.k, height: (r.y2 - r.y1) * v.k,
       fill: vm >= 0 ? POS : NEG, 'fill-opacity': (0.08 + 0.45 * Math.abs(vm) / vmax).toFixed(3), stroke: '#ffffff', 'stroke-width': 0.5 }),
       `v_b ${f1(bd.va)}${Math.abs(bd.va - bd.vb) >= 0.05 ? ' → ' + f1(bd.vb) : ''} plf · ${d.mark || 'diaphragm'} · ${where(cs, iv.a, iv.b, bd.lo, bd.hi)}`));
+    if (ov.print) { cellLabel(paint, v, r.x1, r.y1, r.x2, r.y2, f1(Math.abs(bd.va) >= Math.abs(bd.vb) ? bd.va : bd.vb)); continue; } // PDF: one value per cell
     const len = (iv.b - iv.a) * v.k, dep = (bd.hi - bd.lo) * v.k;
     if (dep < 14 * TS) continue;
     const mid = (bd.lo + bd.hi) / 2;
@@ -579,7 +580,8 @@ export function drawTdShear(plan, cs, zs = {}, ov = {}) {
     layer.appendChild(tip(svg('rect', { x: v.sx(r.x1), y: v.sy(r.y2), width: (r.x2 - r.x1) * v.k, height: (r.y2 - r.y1) * v.k,
       fill: sg.v >= 0 ? POS : NEG, 'fill-opacity': (0.1 + 0.5 * Math.abs(sg.v) / vmax).toFixed(3), stroke: '#fff', 'stroke-width': 0.5 }),
       `v_TD ${f1(sg.v)} plf · ${f.mark} · x ${f1(r.x1)}–${f1(r.x2)}, y ${f1(r.y1)}–${f1(r.y2)}`));
-    layer.appendChild(label(v.sx((r.x1 + r.x2) / 2), v.sy((r.y1 + r.y2) / 2) + 3, f1(sg.v), { 'font-weight': 600 }));
+    if (ov.print) cellLabel(layer, v, r.x1, r.y1, r.x2, r.y2, f1(sg.v)); // PDF: one value per cell, as the other shear plans
+    else layer.appendChild(label(v.sx((r.x1 + r.x2) / 2), v.sy((r.y1 + r.y2) / 2) + 3, f1(sg.v), { 'font-weight': 600 }));
   }
   if (ov.lines !== false) drawLineForces(plan, cs, v, top);
   return { svg: root, group, view: v, scale: { max: vmax, unit: 'plf', name: 'v_TD' } };
@@ -603,6 +605,7 @@ export function drawNetShear(plan, cs, zs = {}, ov = {}) {
     layer.appendChild(tip(svg('rect', { x: v.sx(x1), y: v.sy(y2), width: (x2 - x1) * v.k, height: (y2 - y1) * v.k,
       fill: vm >= 0 ? POS : NEG, 'fill-opacity': (0.08 + 0.45 * Math.abs(vm) / vmax).toFixed(3), stroke: '#fff', 'stroke-width': 0.5 }),
       `v_net ${f1(c.va)}${Math.abs(c.va - c.vb) >= 0.05 ? ' → ' + f1(c.vb) : ''} plf · ${where(cs, c.a, c.b, c.p, c.q)}`));
+    if (ov.print) { cellLabel(layer, v, x1, y1, x2, y2, f1(Math.abs(c.va) >= Math.abs(c.vb) ? c.va : c.vb)); continue; } // PDF: one value per cell
     const len = (c.b - c.a) * v.k, dep = (c.q - c.p) * v.k;
     if (dep < 14 * TS || len < 30 * TS) continue;
     const at = (s, val, anchor) => { const [x, y] = toXY(cs, s, (c.p + c.q) / 2);
@@ -656,6 +659,7 @@ export function drawShearEnvelope(plan, a, b, kind, zs = {}, ov = {}, acts = { a
     layer.appendChild(tip(svg('rect', { x: v.sx(x1), y: v.sy(y2), width: (x2 - x1) * v.k, height: (y2 - y1) * v.k,
       fill: ENV, 'fill-opacity': (0.06 + 0.45 * vm / vmax).toFixed(3), stroke: '#fff', 'stroke-width': 0.5 }),
       `max |${name}| ${f1(c.e0.v)}${Math.abs(c.e0.v - c.e1.v) >= 0.05 ? ' → ' + f1(c.e1.v) : ''} plf (${sense(c.e0)}) · ${acts.a}: ${f1(c.e0.va)} · ${acts.b}: ${f1(c.e0.vb)} · ${where(a, c.s0, c.s1, c.p, c.q)}`));
+    if (ov.print) { cellLabel(layer, v, x1, y1, x2, y2, f1(Math.max(c.e0.v, c.e1.v))); continue; } // PDF: one value per cell
     const len = (c.s1 - c.s0) * v.k, dep = (c.q - c.p) * v.k;
     if (dep < 14 * TS || len < 30 * TS) continue;
     const at = (s, val, anchor) => { const [x, y] = toXY(a, s, (c.p + c.q) / 2);
@@ -673,7 +677,8 @@ export function drawMembers(plan, cs, show = { chord: true, cross: true }, zs = 
   const { root, v, layer, top, group } = paintPlan(plan, cs, zs, ov);
   const ms = (cs.members || []).filter(m => show[m.family] !== false);
   const nmax = Math.max(1e-9, ...ms.flatMap(m => m.runs.map(r => Math.abs(r.max))));
-  const H = 34 / nmax; // px per lb
+  const H = (ov.print ? 24 : 34) / nmax; // px per lb
+  const runLabels = []; // PDF: placed after every diagram is drawn
   const detail = (zs.zoom || 1) >= 2;
   for (const m of ms) for (const r of m.runs) {
     if (Math.abs(r.max) < 0.5 && runCloses(r)) continue;
@@ -688,6 +693,8 @@ export function drawMembers(plan, cs, show = { chord: true, cross: true }, zs = 
     };
     // envelope (both senses): the max T diagram and the max C diagram, each on its own side of the line
     const diagrams = r.env ? [[r.env.T, 'max '], [r.env.C, 'max ']] : [[pts, '']];
+    // PDF (user 2026-12-17): the member line, its diagram (how intense the force is along it) and one label per run
+    if (ov.print) { const [ax, ay] = xy(r.from, 0), [bx, by] = xy(r.to, 0); top.appendChild(svg('line', { x1: ax, y1: ay, x2: bx, y2: by, stroke: '#0f172a', 'stroke-width': 1.6, 'data-member': m.name })); }
     for (const [dpts, pre] of diagrams) for (let i = 0; i < dpts.length - 1; i++) {
       const [p0, n0] = dpts[i], [p1, n1] = dpts[i + 1];
       if (p1 - p0 < 1e-9) continue;
@@ -699,7 +706,8 @@ export function drawMembers(plan, cs, show = { chord: true, cross: true }, zs = 
     const sideLabel = (p, n, txt, attrs = {}) => { const [lx, ly] = xy(p, n); return label(lx, ly + (n >= 0 ? -3 : 10 * TS), txt, { 'font-size': 9, ...attrs }); };
     // largest tension and largest compression of the run (a run can have both)
     const ext = runExtremes(r);
-    for (const x of [ext.T, ext.C]) if (x) top.appendChild(sideLabel(x.at, x.N, 'max ' + tc(x.N), { fill: x.N >= 0 ? '#1d4ed8' : '#b91c1c', 'font-weight': 600 }));
+    if (ov.print) { if (ext.T || ext.C) runLabels.push({ m, r, ext, xy, dg: diagrams.map(([d]) => [...d].sort((p, q) => p[0] - q[0])) }); } // PDF: one label per run
+    else for (const x of [ext.T, ext.C]) if (x) top.appendChild(sideLabel(x.at, x.N, 'max ' + tc(x.N), { fill: x.N >= 0 ? '#1d4ed8' : '#b91c1c', 'font-weight': 600 }));
     if (detail) {
       // N at the grids crossing the member and at the wall ends on it (skip the maxima, already labelled)
       const stations = [...plan.grids.filter(g => g.axis === along).map(g => g.at),
@@ -714,12 +722,77 @@ export function drawMembers(plan, cs, show = { chord: true, cross: true }, zs = 
         if (n !== null && Math.abs(n) >= 0.5) top.appendChild(sideLabel(p, n, tc(n), { fill: '#374151' }));
       }
     }
-    if (!runCloses(r)) top.appendChild(sideLabel(r.to, r.residual, 'open ' + tc(r.residual), { fill: '#b91c1c', 'font-weight': 700 }));
+    if (!runCloses(r)) top.appendChild(sideLabel(r.to, r.residual, 'open ' + (ov.print ? tcKip(r.residual) : tc(r.residual)), { fill: '#b91c1c', 'font-weight': 700 }));
   }
+  if (runLabels.length) placeRunLabels(plan, cs, runLabels, top);
   if (ov.lines !== false) drawLineForces(plan, cs, v, top);
   return { svg: root, group, view: v, scale: { max: nmax, unit: 'lb', name: 'N' } };
 }
 const tc = n => (n >= 0 ? 'T ' : 'C ') + f0(Math.abs(n));
+const kip = n => (Math.abs(n) / 1000).toFixed(2); // PDF: forces in kip, 2 decimals (pdf-report-guide §3)
+const tcKip = n => (n >= 0 ? 'T ' : 'C ') + kip(n);
+// PDF shear plans (user 2026-12-17: the values are the content): the cell's governing value at its centre, read
+// across a narrow cell when it fits only that way; left out only when the cell is too small either way
+function cellLabel(layer, v, x1, y1, x2, y2, txt) {
+  const fs = 8 * TS, w = txt.length * 0.55 * fs + 2, cw = Math.abs(x2 - x1) * v.k, ch = Math.abs(y2 - y1) * v.k;
+  const cx = v.sx((x1 + x2) / 2), cy = v.sy((y1 + y2) / 2);
+  const attrs = { 'font-size': 8, 'font-family': 'Barlow, Segoe UI, system-ui, sans-serif', 'stroke-width': 2 };
+  if (cw >= w && ch >= fs + 1) layer.appendChild(label(cx, cy + fs * 0.35, txt, attrs));
+  else if (ch >= w && cw >= fs + 1) layer.appendChild(label(cx + fs * 0.35, cy, txt, { ...attrs, transform: `rotate(-90 ${cx + fs * 0.35} ${cy})` }));
+}
+// PDF member plans (user 2026-12-17: which member is a label for?): a member run named by its line and the grids it
+// spans, the grids in plan reading order (left → right, top → bottom) — "B 1.7–9.8"; also the collector graphs' names
+export const runLine = (cs, m) => (m.gridId ? m.name : 'line at ' + (m.family === 'chord' ? crossAxis(cs) : cs.axis) + ' = ' + m.at.toFixed(1) + ' ft');
+export function runName(plan, cs, m, r) {
+  const along = m.family === 'chord' ? cs.axis : crossAxis(cs);
+  const at = p => { const g = plan.grids.find(x => x.axis === along && Math.abs(x.at - p) < 0.05); return g ? g.name : along + ' ' + f1(p); };
+  const [a, b] = along === 'y' ? [r.to, r.from] : [r.from, r.to];
+  const line = m.gridId ? m.name : 'line at ' + (m.family === 'chord' ? crossAxis(cs) : cs.axis) + ' = ' + m.at.toFixed(1) + ' ft';
+  return line + ' ' + at(a) + '–' + at(b);
+}
+// The forces of a run in kip (PDF): "T/C 1.11" when max T = max C (the two senses mirror each other), else "T 1.11 / C 0.93"
+export const runForces = ext => (ext.T && ext.C && Math.abs(ext.T.N + ext.C.N) < 1 ? 'T/C ' + kip(ext.T.N)
+  : [ext.T ? 'T ' + kip(ext.T.N) : '', ext.C ? 'C ' + kip(ext.C.N) : ''].filter(Boolean).join(' / '));
+// PDF member plans: one label per run, "B · T/C 1.11" (kip), beside its line (no diagram drawn there), clear
+// of the labels already placed (largest runs first); vertical members' labels read along the member (rotated)
+function placeRunLabels(plan, cs, items, top) {
+  const fs = 9 * TS, cw = 0.62 * fs, placed = [];
+  const hit = (a, b) => a.x1 < b.x2 + 2 && b.x1 < a.x2 + 2 && a.y1 < b.y2 + 2 && b.y1 < a.y2 + 2;
+  // the member lines: a label should not cross another member's line (soft), nor another label (hard)
+  // N of a run's diagram on one side (T +, C −) over [p0, p1]: the largest |N| there (0 = nothing drawn on that side)
+  const nSide = (it, p0, p1, side) => { let mx = 0;
+    for (const d of it.dg) for (let k = 0; k <= 8; k++) { const n = nOn(d, p0 + (p1 - p0) * k / 8); if (n !== null && n * side > mx) mx = n * side; }
+    for (const d of it.dg) for (const [p, n] of d) if (p >= p0 - 1e-6 && p <= p1 + 1e-6 && n * side > mx) mx = n * side;
+    return mx; };
+  // the member lines with their diagrams: a label should not cross another member's (soft), nor another label (hard)
+  const segs = items.map(it => { const [ax, ay] = it.xy(it.r.from, 0), [bx, by] = it.xy(it.r.to, 0), [tx, ty] = it.xy(it.r.from, nSide(it, it.r.from, it.r.to, 1)), [cx, cy] = it.xy(it.r.from, -nSide(it, it.r.from, it.r.to, -1));
+    return { it, x1: Math.min(ax, bx, tx, cx) - 1, x2: Math.max(ax, bx, tx, cx) + 1, y1: Math.min(ay, by, ty, cy) - 1, y2: Math.max(ay, by, ty, cy) + 1 }; });
+  items.sort((a, b) => Math.abs(b.r.max) - Math.abs(a.r.max));
+  for (const it of items) {
+    const { m, r, ext, xy } = it;
+    const txt = runLine(cs, m) + ' · ' + runForces(ext); // user 2026-12-17: the line and its forces (no grid range)
+    const L = txt.length * cw, alongX = (m.family === 'chord') === (cs.axis === 'x');
+    const [ax, ay] = xy(r.from, 0), [bx, by] = xy(r.to, 0);
+    const len = Math.hypot(bx - ax, by - ay), pxPerFt = len / Math.max(r.to - r.from, 1e-9);
+    const halfFt = Math.min(L / 2 / Math.max(pxPerFt, 1e-9), (r.to - r.from) / 2);
+    const cands = [], n = 24;
+    for (let k = 0; k <= n; k++) {
+      const c = r.from + halfFt + (r.to - r.from - 2 * halfFt) * k / n;
+      for (const side of [1, -1]) {
+        // beside the diagram: clear of its fill on this side over the label's length (smallest there = closest)
+        const [cx, cy] = xy(c, 0), [hx, hy] = xy(c, side * nSide(it, c - halfFt, c + halfFt, side)), off = 3 + Math.hypot(hx - cx, hy - cy);
+        const box = alongX ? { x1: cx - L / 2, x2: cx + L / 2, y1: side > 0 ? cy - off - fs : cy + off, y2: side > 0 ? cy - off : cy + off + fs }
+          : { x1: side > 0 ? cx + off : cx - off - fs, x2: side > 0 ? cx + off + fs : cx - off, y1: cy - L / 2, y2: cy + L / 2 };
+        cands.push({ cx, cy, box, score: off + (placed.some(b => hit(b, box)) ? 1e4 : 0) + 50 * segs.filter(q => q.it !== it && hit(q, box)).length + Math.abs(k - n / 2) * 0.01 + (side < 0 ? 0.001 : 0) });
+      }
+    }
+    const best = cands.sort((a, b) => a.score - b.score)[0];
+    placed.push(best.box);
+    const attrs = { 'font-size': 9, fill: '#111827', 'font-weight': 600, 'font-family': 'Barlow, Segoe UI, system-ui, sans-serif', 'data-run': runName(plan, cs, m, r) };
+    if (alongX) top.appendChild(label(best.cx, best.box.y2 - 2, txt, attrs));
+    else { const lx = best.box.x2 - 2, ly = best.cy; top.appendChild(label(lx, ly, txt, { ...attrs, transform: `rotate(-90 ${lx} ${ly})` })); }
+  }
+}
 // Largest tension / compression along a run: { T: { N, at } | null, C: … } (|N| ≥ 0.5 lb)
 export function runExtremes(r) {
   let T = null, C = null;

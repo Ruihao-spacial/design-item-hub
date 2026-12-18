@@ -104,25 +104,46 @@ test('screen tables: header rows symbol (one line) / unit / reference; equal wid
   assert.ok([...ex.querySelectorAll('th')].some(t => t.textContent.includes('§12.10.2.1 Exc.')) && !ex.textContent.includes('Ω0·Fx'));
 });
 
-test('form: three option ticks with notes; PDF: options, column references, equations page', () => {
+test('form: three option ticks with notes; PDF: design basis, method before tables, level tags, governs, notes', () => {
   const box = document.createElement('div');
   elf.renderForm(box, { ...base, lightFrame: false, increase25: false, woodWallException: false, notes: '' }, () => {}, []);
   assert.deepEqual([...box.querySelectorAll('[data-elf-option]')].map(x => x.getAttribute('data-elf-option')), ['lightFrame', 'increase25', 'woodWallException']);
   assert.ok(box.textContent.includes('Ω₀ − 0.5, not less than 2.0') && box.textContent.includes('never to a force that includes Ω₀'));
-  const inputs = { ...base, increase25: true, lightFrame: true };
-  const secs = elf.pdfSections(inputs, elf.calc(inputs));
-  const opt = secs.find(s => s.title === 'Options').rows.map(r => r.join(': '));
-  assert.ok(opt[0].includes('→ Ω₀ = 2') && opt[1].includes('never with Ω₀') && opt[2].endsWith('No'), opt.join(' | '));
-  const ct = secs.find(s => (s.title || '').startsWith('Collector Design Forces')).table;
-  assert.ok(ct.headers.includes('1.25·ρ·F_{px,min} (kip) [§12.10.2.1(3)]') && ct.headers.includes('F_{c} / F_{x} [= k_{C} (DA)]'), ct.headers.join(' | '));
-  assert.ok(ct.colWidths.every(w => Math.abs(w - 1 / ct.headers.length) < 1e-12), 'equal PDF column widths');
-  const et = secs.find(s => (s.title || '').startsWith('ELF Story Shear')).table;
-  assert.ok(et.headers.includes('w_{x}·h_{x}^{k}') && et.headers.includes('C_{vx} [Eq. 12.8-13]'), et.headers.join(' | '));
-  assert.ok(secs[0].rows.some(r => r[0] === 'S_{DS}'));
-  const dt = secs.find(s => (s.title || '').startsWith('Diaphragm Design Forces')).table;
-  assert.ok(dt.headers.some(h => h.includes('[§12.3.3.5]')), dt.headers.join(' | '));
-  const eq = secs.find(s => s.equations).equations.map(e => e.ref);
-  assert.ok(['§12.10.2.1 (1)', '§12.10.2.1 (2)', '§12.10.2.1 (3)', '§12.10.2.1 Exc.', 'Light-frame'].every(r => eq.includes(r)));
+  const inputs = { ...base, increase25: true, lightFrame: true, refs: { baseShearSource: 'bs1' } };
+  const ctx = { source: id => (id === 'bs1' ? '#2 Base shear' : null) };
+  const secs = elf.pdfSections(inputs, elf.calc(inputs), ctx);
+  const titles = secs.map(s => s.title);
+  // design basis first (P | V | U | Ref), options as statements, linked values name their source, fmt precision
+  assert.deepEqual(secs[0].table.headers, ['Parameter', 'Value', 'Unit', 'Ref']);
+  const basis = Object.fromEntries(secs[0].table.rows.map(r => [r[0], r]));
+  assert.equal(basis['S_{DS}'][3], 'from #2 Base shear');
+  assert.match(basis['S_{DS}'][1], /^\d+\.\d{3}$/);
+  assert.match(basis['C_{s}'][1], /^\d+\.\d{4}$/);
+  assert.match(basis['ρ'][1], /^\d+\.\d{2}$/);
+  assert.match(basis['W (Σw_{x})'][1], /^\d+\.\d{2}$/);
+  assert.ok(basis['Flexible diaphragm'][1].includes('not less than 2.0') && basis['25 % increase'][1].includes('never to a force with Ω_{0}'));
+  assert.ok(!secs[0].table.rows.some(r => /^(Yes|No)\b/.test(r[1])), 'no Yes / No toggles');
+  // method (worked numbers) before the result tables; no separate equations page
+  const mi = titles.findIndex(t => /^Method/.test(t || '')), ti = titles.indexOf('ELF story forces — §12.8');
+  assert.ok(mi > 0 && mi < ti, titles.join(' | '));
+  const eqs = secs[mi].equations;
+  assert.ok(['Eq. 12.8-13', 'Eq. 12.8-12', 'Eq. 12.10-1', 'Eq. 12.10-3', 'Eq. 12.10-2', '§12.10.2.1 (1)', '§12.10.2.1 (2)', '§12.10.2.1 (3)'].every(r => eqs.some(e => e.ref === r)));
+  assert.ok(eqs.find(e => e.ref === 'Eq. 12.8-13').parts.map(p => p.t).join('').match(/= \d+\.\d{3}$/), 'C_vx worked with numbers');
+  assert.ok(!secs.some(s => s.pageBreakBefore));
+  // headers: symbol + unit + level, no code references
+  const ct = secs.find(s => s.title === 'Collector design forces — §12.10.2.1').table;
+  assert.ok(ct.headers.includes('(3) 1.25·ρ·F_{px,min} (kip, 1.0E)') && ct.headers.includes('k_{C}'), ct.headers.join(' | '));
+  const et = secs.find(s => s.title === 'ELF story forces — §12.8').table;
+  assert.ok(et.headers.includes('F_{x} (kip, 1.0E)') && et.roomy);
+  assert.ok(!secs.filter(s => s.table).some(s => s.table.headers.some(h => /\[|Eq\.|§/.test(h))), 'no references in headers');
+  const dt = secs.find(s => s.title === 'Diaphragm design forces — §12.10.1.1').table;
+  assert.ok(dt.headers.includes('1.25·F_{px,des} (kip, 1.0E)'), dt.headers.join(' | '));
+  // governing collector cell: bold + "(governs)"
+  assert.ok(ct.rows.every(r => r.some(c => c && c.bold && / \(governs\)$/.test(c.t))));
+  // numbered notes last, carrying the references and the user notes
+  const notes = secs[secs.length - 1];
+  assert.equal(notes.title, 'Notes');
+  assert.ok(notes.text.startsWith('1. References:') && notes.text.includes('§12.3.3.5'));
 });
 
 // ── Diaphragm Analysis checks against the linked ELF (td-v19)

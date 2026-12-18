@@ -1,5 +1,6 @@
 import { el, clearEl, numOrBlank } from '../utils.js';
 import { ASSEMBLY_TYPES, TYPICAL_ASSEMBLIES, computeMaterialPsf } from './flatLoadMaterials.js';
+import { fmt } from '../pdfFormat.js';
 
 let nextTabId = 1;
 let nextItemId = 1;
@@ -616,56 +617,80 @@ export const flatLoadCalculator = {
   pdfSections(inputs, outputs) {
     const sections = [];
     const perTab = outputs && outputs.perTab ? outputs.perTab : [];
+    const tabIn = (t) => (inputs.tabs || []).find((x) => x.id === t.id) || {};
+    const sym = (t) => { const s = t.llSymbol || 'L'; return s.length > 1 ? s[0] + '_{' + s.slice(1) + '}' : s; }; // Lr -> L_{r}
+    const llPct = (t) => (tabIn(t).includeLLinSeismic ? parseFloat(tabIn(t).seismicLLPercent) || 0 : 0);
+    const title = (t) => t.name + (t.description ? ' — ' + t.description : '');
 
-    // Results summary — its own sheet, one D/SD/(Lr or L)/Total table per
-    // assembly, in the same shape as the live "Assembly Totals" panel.
+    // 1. Design basis (guide §2): live loads per assembly and the live load taken into seismic weight
+    const basis = [['Assemblies', String(perTab.length), '', '']];
     perTab.forEach((t) => {
-      const loadRows = getLoadRows(t, t.hasLiveLoad, t.llLabel, t.llSymbol);
-      sections.push({
-        title: t.name + (t.description ? ' — ' + t.description : ''),
-        table: {
-          headers: ['Load Type', 'Gravity (psf)', 'Lateral (psf)'],
-          rows: loadRows.map((r) => [r.label, r.gravity.toFixed(1), r.lateral.toFixed(1)]),
-        },
-      });
-    });
-
-    // Per-assembly layer detail — full breakdown on a fresh sheet.
-    perTab.forEach((t, idx) => {
+      if (!t.hasLiveLoad) return;
       const def = ASSEMBLY_TYPES[t.type];
+      const ti = tabIn(t);
+      basis.push([t.name + ' — live load, ' + sym(t), fmt.psf(ti.liveLoad), 'psf', String(def.llRef || '').split(' · ')[0]]);
+      const slope = def.hasSlopeReduction && ti.roofLLMode === 'sloped' ? computeSlopeReducedLr(def.defaultLL, ti.roofSlope) : null;
+      if (slope) basis.push([t.name + ' — slope reduction', 'F = ' + ti.roofSlope + ':12, R_{2} = ' + fmt.factor(slope.R2) + ', ' + sym(t) + ' = ' + def.defaultLL + ' × ' + fmt.factor(slope.R2) + ', 12 to 20 psf', '', 'ASCE 7-22 §4.8.2']);
+      basis.push([t.name + ' — ' + sym(t) + ' in seismic weight', llPct(t) ? fmt.pct(llPct(t)) : 'Not included', llPct(t) ? '%' : '', 'ASCE 7-22 §12.7.2']);
+    });
+    sections.push({ title: 'Design basis', table: { headers: ['Parameter', 'Value', 'Unit', 'Ref'], rows: basis, colWidths: [0.3, 0.42, 0.07, 0.21], roomy: true } });
+
+    // 2. Method, with one worked row (the first assembly)
+    const method = [
+      'Layer weight = material unit weight × thickness (per-inch materials) × quantity. D = framing, SD = superimposed dead.',
+      'Gravity: D = D_{framing} + Σ SD; total = D + live load. Lateral (seismic weight): an SD item with a coverage counts psf × coverage; live load × % in seismic weight.',
+    ];
+    const t0 = perTab[0];
+    if (t0) method.push('Worked: ' + t0.name + ': D = ' + fmt.psf(t0.framingSelfWeight) + ' + ' + fmt.psf(t0.sdlGravity) + ' = ' + fmt.psf(t0.dl) + ' psf'
+      + (t0.hasLiveLoad ? '; total = ' + fmt.psf(t0.dl) + ' + ' + fmt.psf(t0.llGravity) + ' = ' + fmt.psf(t0.gravityTotal) + ' psf (D + ' + sym(t0) + ', unfactored)' : ''));
+    sections.push({ title: 'Method', text: method.join('\n') });
+
+    // 3. Per assembly (repeated block): layers with gravity and lateral weight, totals, numbered notes
+    perTab.forEach((t) => {
+      const def = ASSEMBLY_TYPES[t.type];
+      const pct = llPct(t);
       const layerRows = [];
+      const notes = [];
       for (const layer of def.layers) {
         const ls = t.layers && t.layers[layer.key];
         if (!ls) continue;
         const mat = layer.materials[ls.selectedIdx];
         if (!mat || mat.psf === 0) continue;
         const psf = computeMaterialPsf(mat, ls);
-        const catTag = layer.loadCategory === 'framing' ? '[D]' : '[SD]';
-        const thickStr = mat.kind === 'perInch' && ls.thickness ? ', t=' + ls.thickness + ' in' : '';
+        const thickStr = mat.kind === 'perInch' && ls.thickness ? ', t = ' + ls.thickness + ' in' : '';
         const qtyStr = ls.quantity > 1 ? ' ×' + ls.quantity : '';
-        layerRows.push([layer.label + ' ' + catTag, mat.name + thickStr + qtyStr, psf.toFixed(2) + ' psf']);
+        layerRows.push([layer.label, mat.name + thickStr + qtyStr, layer.loadCategory === 'framing' ? 'D' : 'SD', fmt.psf(psf), fmt.psf(psf)]);
       }
       for (const it of (t.items || [])) {
         const psf = it.perInch ? (parseFloat(it.psf) || 0) * (parseFloat(it.thickness) || 0) : (parseFloat(it.psf) || 0);
         if (psf === 0) continue;
-        const catTag = it.category === 'framing' ? '[D]' : (it.category === 'roof_live' || it.category === 'live') ? '[LL]' : '[SD]';
-        layerRows.push(['Item ' + catTag, it.name || 'Custom', psf.toFixed(2) + ' psf']);
+        const live = it.category === 'roof_live' || it.category === 'live';
+        const nm = it.name || '(unnamed)';
+        let lat = psf;
+        if (live) lat = psf * pct / 100;
+        else if (it.category !== 'framing' && it.coverageEligible) {
+          const cov = it.coveragePercent != null && it.coveragePercent !== '' ? parseFloat(it.coveragePercent) : 100;
+          lat = psf * cov / 100;
+          if (cov !== 100) notes.push(nm + ': lateral at ' + fmt.pct(cov) + ' % coverage, ' + fmt.psf(psf) + ' × ' + fmt.factor(cov / 100) + ' = ' + fmt.psf(lat) + ' psf.');
+        }
+        layerRows.push(['Item', nm + (it.perInch && it.thickness ? ', t = ' + it.thickness + ' in' : ''), it.category === 'framing' ? 'D' : live ? sym(t) : 'SD', fmt.psf(psf), fmt.psf(lat)]);
       }
-      sections.push({
-        title: t.name + ' — Assembly Detail',
-        pageBreakBefore: idx === 0,
-        table: { headers: ['Layer', 'Material / Item', 'Load'], rows: layerRows, colWidths: [0.2, 0.6, 0.2] },
-      });
-      const summaryRows = [
-        ['Dead Load, D (framing + SDL)', t.dl.toFixed(1) + ' psf (gravity) / ' + (t.dlLateral || t.dl).toFixed(1) + ' psf (lateral)'],
-        ['Superimposed Dead (SD)', t.sdlGravity.toFixed(1) + ' psf (gravity) / ' + t.sdlLateral.toFixed(1) + ' psf (lateral)'],
-      ];
-      if (t.hasLiveLoad) {
-        summaryRows.push([(t.llLabel || 'Live Load') + ' (' + (t.llSymbol || 'L') + ')', t.llGravity.toFixed(1) + ' psf (gravity) / ' + t.llSeismic.toFixed(1) + ' psf (lateral)']);
-      }
-      summaryRows.push(['Gravity Total', t.gravityTotal.toFixed(1) + ' psf']);
-      summaryRows.push(['Lateral Total', t.lateralTotal.toFixed(1) + ' psf']);
-      sections.push({ title: 'Totals', rows: summaryRows });
+      sections.push({ heading: title(t) });
+      sections.push({ title: 'Layers',
+        table: { headers: ['Layer', 'Material / item', 'Cat.', 'Gravity (psf)', 'Lateral (psf)'], rows: layerRows, colWidths: [0.2, 0.46, 0.08, 0.13, 0.13], roomy: true } });
+      const totalLabel = t.hasLiveLoad ? 'Total (D + ' + sym(t) + ', unfactored)' : 'Total (D, unfactored)';
+      // same rows as the screen (getLoadRows), labels in sentence case
+      const loadLabel = (r, i) => ['Dead load, D (framing + SD)', 'Superimposed dead load, SD', (t.llLabel || 'Live load').charAt(0) + (t.llLabel || 'live load').slice(1).toLowerCase() + ', ' + sym(t)][i];
+      sections.push({ title: 'Totals',
+        table: { headers: ['Load', 'Gravity (psf)', 'Lateral (psf)'], colWidths: [0.5, 0.25, 0.25], roomy: true,
+          rows: getLoadRows(t, t.hasLiveLoad, t.llLabel, t.llSymbol).map((r, i) => (r.bold
+            ? [{ t: totalLabel, bold: true }, { t: fmt.psf(r.gravity), bold: true }, { t: fmt.psf(r.lateral), bold: true }]
+            : [loadLabel(r, i), fmt.psf(r.gravity), fmt.psf(r.lateral)])) } });
+      if (t.hasLiveLoad) notes.push(pct
+        ? sym(t) + ' in lateral at ' + fmt.pct(pct) + ' % (ASCE 7-22 §12.7.2): ' + fmt.psf(t.llGravity) + ' × ' + fmt.factor(pct / 100) + ' = ' + fmt.psf(t.llSeismic) + ' psf.'
+        : sym(t) + ' is not in the lateral (seismic weight) column.');
+      if (def.note) notes.push(def.note);
+      if (notes.length) sections.push({ title: 'Notes', text: notes.map((n, i) => (i + 1) + '. ' + n).join('\n') });
     });
     return sections;
   },

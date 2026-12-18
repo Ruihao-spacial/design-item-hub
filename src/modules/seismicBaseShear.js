@@ -1,4 +1,6 @@
 import { el, clearEl, numOrBlank } from '../utils.js';
+import { richRuns } from '../richText.js';
+import { fmt } from '../pdfFormat.js';
 import {
   lookupIe, determineSdc, lookupCu,
   SITE_CLASSES, RISK_CATEGORIES, PERIOD_TYPES, STRUCTURAL_SYSTEMS, GROUND_MOTION_SOURCES,
@@ -372,101 +374,80 @@ export const seismicBaseShear = {
 
   renderOutputs(container, outputs) {},
 
+  // PDF (docs/pdf-report-guide.md): design basis table, method with the worked equations (governing C_s marked), notes
   pdfSections(inputs, outputs) {
     const sections = [];
     if (!outputs) return sections;
-    const f = v => (v || 0).toFixed(2);
+    const o = outputs;
+    const eq = str => richRuns(str);
 
-    const srcLabel = GROUND_MOTION_SOURCES.find(s => s.key === outputs.groundMotionSource)?.label || outputs.groundMotionSource || '—';
-    sections.push({
-      title: 'Site Ground Motion — ASCE 7-22 §11.4',
-      rows: [
-        ['Source', srcLabel],
-        ['SS', f(outputs.ss) + ' g'],
-        ['S1', f(outputs.s1) + ' g'],
-        ['Site Class', outputs.siteClass || '—'],
-        ['SMS', f(outputs.sms) + ' g'],
-        ['SM1', f(outputs.sm1) + ' g'],
-        ['SDS = (2/3) SMS', f(outputs.sds)],
-        ['SD1 = (2/3) SM1', f(outputs.sd1)],
-      ],
-    });
+    // tabulated Ω₀ before the flexible-diaphragm reduction (same rule as computeAll)
+    const sys = STRUCTURAL_SYSTEMS.find(s => s.key === inputs.systemKey && s.key !== 'custom' && s.r != null);
+    const omTab = sys ? sys.omega0 : (parseFloat(inputs.omega0Manual) || 2.5);
+    const omReduced = !!o.flexibleDiaphragm && omTab >= 2.5;
+    const periodLabel = (PERIOD_TYPES.find(p => p.ct === o.ct && p.x === o.x && p.key === inputs.periodType) || {}).label;
+    const srcLabel = GROUND_MOTION_SOURCES.find(s => s.key === o.groundMotionSource)?.label || o.groundMotionSource || '—';
 
-    sections.push({
-      title: 'Risk Category, Importance Factor & SDC — §11.5 / §11.6',
-      rows: [
-        ['Risk Category', outputs.riskCategory || '—'],
-        ['Ie', f(outputs.ie)],
-        ['SDC from SDS', outputs.sdcFromSds || '—'],
-        ['SDC from SD1', outputs.sdcFromSd1 || '—'],
-        ['Governing SDC', outputs.seismicDesignCategory || '—'],
-      ],
-    });
-
-    const sysRows = [
-      ['System', outputs.systemLabel || 'Custom'],
-      ['R', f(outputs.r)],
-      ['Omega0', f(outputs.omega0) + (outputs.flexibleDiaphragm ? ' (reduced)' : '')],
-      ['Cd', f(outputs.cd)],
+    const basis = [
+      ['Ground motion source', srcLabel, '', ''],
+      ['S_{S}', fmt.coef(o.ss), 'g', '§11.4.2'],
+      ['S_{1}', fmt.coef(o.s1), 'g', '§11.4.2'],
+      ['Site class', o.siteClass || '—', '', '§11.4.3'],
+      ['S_{MS}', fmt.coef(o.sms), 'g', '§11.4.4'],
+      ['S_{M1}', fmt.coef(o.sm1), 'g', '§11.4.4'],
+      ['S_{DS}', fmt.coef(o.sds), 'g', '§11.4.5'],
+      ['S_{D1}', fmt.coef(o.sd1), 'g', '§11.4.5'],
+      ['Risk category', o.riskCategory || '—', '', 'Table 1.5-1'],
+      ['I_{e}', fmt.factor(o.ie), '', 'Table 1.5-2'],
+      ['SDC (from S_{DS} / S_{D1})', (o.seismicDesignCategory || '—') + ' (' + (o.sdcFromSds || '—') + ' / ' + (o.sdcFromSd1 || '—') + ')', '', '§11.6'],
+      ['Seismic force-resisting system', o.systemLabel || 'Custom', '', 'Table 12.2-1'],
+      ['R', fmt.factor(o.r), '', 'Table 12.2-1'],
+      ['Ω_{0}', fmt.factor(o.omega0), '', 'Table 12.2-1'],
     ];
-    sections.push({ title: 'Seismic Force-Resisting System — §12.2', rows: sysRows });
+    if (o.flexibleDiaphragm) basis.push(['Flexible diaphragm', omReduced
+      ? 'Ω_{0} reduced by 0.5 from the tabulated ' + fmt.factor(omTab) + ' (permitted where the tabulated Ω_{0} ≥ 2.5)'
+      : 'Ω_{0} not reduced: tabulated ' + fmt.factor(omTab) + ' < 2.5', '', 'Table 12.2-1 footnote b']);
+    basis.push(
+      ['C_{d}', fmt.factor(o.cd), '', 'Table 12.2-1'],
+      ['h_{n}', fmt.ft(o.hn), 'ft', ''],
+      ...(periodLabel ? [['Structure type', periodLabel, '', 'Table 12.8-2']] : []),
+      ['C_{t}', fmt.coef(o.ct), '', 'Table 12.8-2'],
+      ['x', fmt.factor(o.x), '', 'Table 12.8-2'],
+      ['C_{u}', fmt.factor(o.cu), '', 'Table 12.8-1'],
+      ['T_{a}', fmt.sec(o.ta), 'sec', 'Eq. 12.8-7'],
+      ...(o.tComputed ? [['T from analysis', fmt.sec(o.tComputed), 'sec', '§12.8.2']] : []),
+      ['T (design period)', fmt.sec(o.tDesign), 'sec', '§12.8.2'],
+      ['T_{L}', fmt.sec(o.tl), 'sec', 'Ch. 22'],
+    );
+    sections.push({ title: 'Design basis — ASCE 7-22',
+      table: { headers: ['Parameter', 'Value', 'Unit', 'Ref'], rows: basis, colWidths: [0.3, 0.42, 0.08, 0.2], roomy: true } });
 
-    const periodRows = [
-      ['hn', f(outputs.hn) + ' ft'],
-      ['Ta = Ct x hn^x', f(outputs.ta) + ' sec'],
-      ['Cu', f(outputs.cu)],
-      ['Cu x Ta', f(outputs.tUpper) + ' sec'],
+    // Method: one worked substitution per equation; the governing C_s bold + "(governs)"
+    const R = o.r || 1, Ie = o.ie || 1, T = o.tDesign || 0;
+    const res = (ref, v) => (o.csGoverning === ref ? [{ t: fmt.cs(v) + ' (governs)', bold: true }] : eq(fmt.cs(v)));
+    const eqs = [
+      { desc: 'Design spectral acceleration — §11.4.5', parts: [] },
+      { ref: '§11.4.5', parts: eq('S_{DS} = (2/3)·S_{MS} = (2/3)·' + fmt.coef(o.sms) + ' = ' + fmt.coef(o.sds) + ' g') },
+      { ref: '§11.4.5', parts: eq('S_{D1} = (2/3)·S_{M1} = (2/3)·' + fmt.coef(o.sm1) + ' = ' + fmt.coef(o.sd1) + ' g') },
+      { desc: 'Period — §12.8.2', parts: [] },
+      { ref: 'Eq. 12.8-7', parts: eq('T_{a} = C_{t}·h_{n}^{x} = ' + fmt.coef(o.ct) + '·' + fmt.ft(o.hn) + '^{' + fmt.factor(o.x) + '} = ' + fmt.sec(o.ta) + ' sec') },
+      { ref: '§12.8.2', parts: eq('C_{u}·T_{a} = ' + fmt.factor(o.cu) + '·' + fmt.sec(o.ta) + ' = ' + fmt.sec(o.tUpper) + ' sec;  T = ' + fmt.sec(o.tDesign) + ' sec' + (o.tComputed ? ' (T from analysis ' + fmt.sec(o.tComputed) + ' sec, not more than C_{u}·T_{a})' : ' (T_{a})')) },
+      { desc: 'Seismic response coefficient — §12.8.1.1', parts: [] },
+      { ref: 'Eq. 12.8-2', parts: [...eq('C_{s} = S_{DS}/(R/I_{e}) = ' + fmt.coef(o.sds) + '/(' + fmt.factor(R) + '/' + fmt.factor(Ie) + ') = '), ...res('Eq. 12.8-2', o.csCalc)] },
     ];
-    if (outputs.tComputed) periodRows.push(['T from analysis', f(outputs.tComputed) + ' sec']);
-    periodRows.push(['Design Period T', f(outputs.tDesign) + ' sec']);
-    periodRows.push(['TL', f(outputs.tl) + ' sec']);
-    sections.push({ title: 'Approximate Period — §12.8.2', rows: periodRows });
-
-    // Combined Cs equations + values (single section, no separate equations page)
-    const R = outputs.r || 1;
-    const Ie = outputs.ie || 1;
-    const T = outputs.tDesign || 0;
-    const eqs = [];
-
-    eqs.push({ desc: 'Seismic Response Coefficient — §12.8.1.1', parts: [] });
-
-    eqs.push({ ref: 'Eq. 12.8-2',
-      parts: [{ t: 'C' }, { t: 's', sub: true },
-        { t: ' = S' }, { t: 'DS', sub: true }, { t: ' / (R/I' }, { t: 'e', sub: true },
-        { t: ') = ' + f(outputs.sds) + '/(' + f(R) + '/' + f(Ie) + ') = ' + f(outputs.csCalc) }] });
-
-    if (outputs.csMax != null) {
-      if (T <= (outputs.tl || 8)) {
-        eqs.push({ ref: 'Eq. 12.8-3',
-          parts: [{ t: 'C' }, { t: 's,max', sub: true },
-            { t: ' = S' }, { t: 'D1', sub: true }, { t: ' / (T·R/I' }, { t: 'e', sub: true },
-            { t: ') = ' + f(outputs.sd1) + '/(' + f(T) + '·' + f(R) + '/' + f(Ie) + ') = ' + f(outputs.csMax) }] });
-      } else {
-        eqs.push({ ref: 'Eq. 12.8-4',
-          parts: [{ t: 'C' }, { t: 's,max', sub: true },
-            { t: ' = S' }, { t: 'D1', sub: true }, { t: '·T' }, { t: 'L', sub: true },
-            { t: ' / (T' }, { t: '2', sup: true }, { t: '·R/I' }, { t: 'e', sub: true },
-            { t: ') = ' + f(outputs.csMax) }] });
-      }
+    if (o.csMax != null) {
+      if (T <= (o.tl || 8)) eqs.push({ ref: 'Eq. 12.8-3', parts: [...eq('C_{s,max} = S_{D1}/(T·R/I_{e}) = ' + fmt.coef(o.sd1) + '/(' + fmt.sec(T) + '·' + fmt.factor(R) + '/' + fmt.factor(Ie) + ') = '), ...res('Eq. 12.8-3', o.csMax)] });
+      else eqs.push({ ref: 'Eq. 12.8-4', parts: [...eq('C_{s,max} = S_{D1}·T_{L}/(T^{2}·R/I_{e}) = ' + fmt.coef(o.sd1) + '·' + fmt.sec(o.tl) + '/(' + fmt.sec(T) + '^{2}·' + fmt.factor(R) + '/' + fmt.factor(Ie) + ') = '), ...res('Eq. 12.8-4', o.csMax)] });
     }
+    eqs.push({ ref: 'Eq. 12.8-5', parts: [...eq('C_{s,min} = max(0.044·S_{DS}·I_{e}, 0.01) = max(0.044·' + fmt.coef(o.sds) + '·' + fmt.factor(Ie) + ', 0.01) = '), ...res('Eq. 12.8-5', o.csMin)] });
+    if (o.csMinS1 != null) eqs.push({ ref: 'Eq. 12.8-6', parts: [...eq('C_{s,min} = 0.5·S_{1}/(R/I_{e}) = 0.5·' + fmt.coef(o.s1) + '/(' + fmt.factor(R) + '/' + fmt.factor(Ie) + ') = '), ...res('Eq. 12.8-6', o.csMinS1), ...eq('  (S_{1} ≥ 0.6 g)')] });
+    eqs.push({ ref: '§12.8.1.1', parts: [...eq('C_{s} = '), { t: fmt.cs(o.cs), bold: true }, ...eq('  (' + (o.csGoverning || '') + ' governs)')] });
+    const kWhy = T <= 0.5 ? 'T ≤ 0.5 sec' : T >= 2.5 ? 'T ≥ 2.5 sec' : 'k = 1 + (T − 0.5)/2';
+    eqs.push({ ref: '§12.8.3', parts: eq('k = ' + fmt.factor(o.k) + '  (' + kWhy + ', T = ' + fmt.sec(T) + ' sec)') });
+    sections.push({ title: 'Method', equations: eqs });
 
-    eqs.push({ ref: 'Eq. 12.8-5',
-      parts: [{ t: 'C' }, { t: 's,min', sub: true },
-        { t: ' = max(0.044·S' }, { t: 'DS', sub: true }, { t: '·I' }, { t: 'e', sub: true },
-        { t: ', 0.01) = ' + f(outputs.csMin) }] });
-
-    if (outputs.csMinS1 != null) {
-      eqs.push({ ref: 'Eq. 12.8-6',
-        parts: [{ t: 'C' }, { t: 's,min', sub: true },
-          { t: ' = 0.5·S' }, { t: '1', sub: true }, { t: '/(R/I' }, { t: 'e', sub: true },
-          { t: ') = ' + f(outputs.csMinS1) }, { t: '  [S' }, { t: '1', sub: true }, { t: '≥0.6g]' }] });
-    }
-
-    eqs.push({ desc: 'Governing: Cs = ' + f(outputs.cs) + '  (' + (outputs.csGoverning || '') + ')    k = ' + f(outputs.k), parts: [] });
-
-    sections.push({ title: 'Seismic Response Coefficient — §12.8.1.1', equations: eqs });
-
-    if (inputs.notes) sections.push({ title: 'Notes', text: inputs.notes });
+    const notes = String(inputs.notes || '').split('\n').map(s => s.trim()).filter(Boolean);
+    if (notes.length) sections.push({ title: 'Notes', text: notes.map((n, i) => (i + 1) + '. ' + n).join('\n') });
 
     return sections;
   },

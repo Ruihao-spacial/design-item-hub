@@ -103,6 +103,42 @@ export function viewOf(plan, state) {
   };
 }
 
+// PDF plans (opts.print, user 2026-12-17): cropped to the building — outline, walls, diaphragms and TDs plus a small
+// margin; grids outside it drop out, the others are cut at the crop edge with their bubbles there. No zoom / pan.
+const PM = { l: 58, t: 58, r: 24, b: 34 }; // px: two rows of grid bubbles left / top, the legend line under
+// Edge bubbles of the PDF crop: a bubble closer than 22 px to the one before it (same row) moves out a row → Map(id → px)
+function bubbleRows(plan, v) {
+  const out = new Map();
+  for (const axis of ['x', 'y']) {
+    const [cLo, cHi] = axis === 'x' ? [v.b.y1, v.b.y2] : [v.b.x1, v.b.x2];
+    const gs = plan.grids.filter(g => g.axis === axis && fin(g.at) && !(axis === 'x' ? fin(g.hi) && g.hi < cHi : fin(g.lo) && g.lo > cLo))
+      .map(g => ({ id: g.id, p: axis === 'x' ? v.sx(g.at) : v.sy(g.at) })).sort((a, b) => a.p - b.p);
+    const last = [-1e9, -1e9];
+    for (const g of gs) {
+      const row = g.p - last[0] >= 22 ? 0 : g.p - last[1] >= 22 ? 1 : 0;
+      last[row] = g.p; out.set(g.id, row * 22);
+    }
+  }
+  return out;
+}
+function printViewOf(plan) {
+  const xs = [], ys = [];
+  const add = (x, y) => { if (fin(x)) xs.push(x); if (fin(y)) ys.push(y); };
+  plan.outline.forEach(([x, y]) => add(x, y));
+  for (const w of plan.walls || []) if (w.axis && [w.at, w.from, w.to].every(fin)) (w.axis === 'x' ? [[w.at, w.from], [w.at, w.to]] : [[w.from, w.at], [w.to, w.at]]).forEach(p => add(...p));
+  for (const r of [...(plan.diaphragms || []).flatMap(d => d.parts), ...(plan.tds || [])]) { add(r.x1, r.y1); add(r.x2, r.y2); }
+  if (xs.length < 2 || ys.length < 2) return null;
+  const b0 = { x1: Math.min(...xs), x2: Math.max(...xs), y1: Math.min(...ys), y2: Math.max(...ys) };
+  const pad = Math.max(1, 0.02 * Math.max(b0.x2 - b0.x1, b0.y2 - b0.y1));
+  const b = { x1: b0.x1 - pad, x2: b0.x2 + pad, y1: b0.y1 - pad, y2: b0.y2 + pad };
+  // at most 900 × 560 px (the landscape page's shape), so a deep plan prints at the same text size as a wide one
+  const k = Math.min((EDITOR_W - PM.l - PM.r) / Math.max(b.x2 - b.x1, 1), (560 - PM.t - PM.b) / Math.max(b.y2 - b.y1, 1));
+  const W = Math.max(640, (b.x2 - b.x1) * k + PM.l + PM.r), H = (b.y2 - b.y1) * k + PM.t + PM.b; // 640: room for the legend line
+  return { W, H, k, b, crop: true,
+    sx: x => PM.l + (x - b.x1) * k, sy: y => PM.t + (b.y2 - y) * k,
+    wx: px => (px - PM.l) / k + b.x1, wy: py => b.y2 - (py - PM.t) / k };
+}
+
 // w(s) strip beside the plan (below it for a span along x, right of it for a span along y): the summed load of the
 // diaphragms in plf, positive in the load direction, with its value at each step / end
 function drawLoadProfile(g, v, cs, q, nCases, modes) {
@@ -583,9 +619,14 @@ export function pieceEdges(rects) {
 }
 
 // The drawing alone (also used read-only by later views). Shows the plan and the items of state.dir.
-// opts.onPick(kind, id) makes items clickable.
+// opts.onPick(kind, id) makes items clickable. opts.print (PDF only, user 2026-12-17: plans too busy): geometry and
+// names only — wall marks alone (no type word), no load values, no load-direction box; cropped to the building
+// (printViewOf); a symbol legend replaces the load note.
 export function drawPlan(plan, state, errors, opts = {}) {
-  const v = viewOf(plan, state);
+  const print = !!opts.print;
+  // opts.print === 'bare' (plans that show forces): no names at all — no wall, diaphragm, TD or opening labels
+  const bare = opts.print === 'bare';
+  const v = (print && printViewOf(plan)) || viewOf(plan, state);
   const dir = state.dir || 'y';
   const bad = new Set((errors || []).filter(e => !e.warn).map(e => e.ref).filter(Boolean));
   const isSel = (kind, id) => state.sel && state.sel.kind === kind && state.sel.id === id;
@@ -606,7 +647,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
       svg('rect', { x, y, width: w, height: h, fill: C.open, stroke: col, 'stroke-width': 1.5, 'stroke-dasharray': '6 3' }),
       svg('line', { x1: x, y1: y, x2: x + w, y2: y + h, stroke: col, 'stroke-width': 0.8 }),
       svg('line', { x1: x + w, y1: y, x2: x, y2: y + h, stroke: col, 'stroke-width': 0.8 }),
-      op.name ? text(x + w / 2, y + h / 2 - 4, op.name, { fill: col }) : null));
+      op.name && !bare ? text(x + w / 2, y + h / 2 - 4, op.name, { fill: col }) : null));
   }
 
   // diaphragms of this direction: their pieces (fill), the outline of the union (dashed), the edges between pieces
@@ -626,7 +667,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
     for (const [a, b, c, e] of outer) grp.appendChild(svg('line', { x1: v.sx(a), y1: v.sy(b), x2: v.sx(c), y2: v.sy(e), stroke: col, 'stroke-width': sel ? 2.5 : 1.5, 'stroke-dasharray': '10 4', 'pointer-events': 'none' }));
     for (const [a, b, c, e] of inner) grp.appendChild(svg('line', { x1: v.sx(a), y1: v.sy(b), x2: v.sx(c), y2: v.sy(e), stroke: col, 'stroke-width': 0.8, 'stroke-dasharray': '2 3', 'stroke-opacity': 0.7, 'pointer-events': 'none' }));
     const big = rects.reduce((m, q) => ((q.x2 - q.x1) * (q.y2 - q.y1) > (m.x2 - m.x1) * (m.y2 - m.y1) ? q : m), rects[0]);
-    grp.appendChild(text(v.sx(big.x1) + 18, v.sy(big.y1) - 10, d.mark || 'D', { fill: col, 'font-weight': 700, 'font-size': 13, 'pointer-events': 'none' }));
+    if (!bare) grp.appendChild(text(v.sx(big.x1) + 18, v.sy(big.y1) - 10, d.mark || 'D', { fill: col, 'font-weight': 700, 'font-size': 13, 'pointer-events': 'none' }));
     if (sel && !opts.result) d.parts.forEach((q, i) => {
       if (!rects.includes(q)) return;
       const on = state.sel.part === q.id;
@@ -644,7 +685,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
     const col = isSel('td', t.id) ? C.sel : bad.has(t.id) ? C.err : C.tdEdge;
     const grp = svg('g', { style: cursor, onClick: pick('td', t.id) },
       svg('rect', { x, y, width: w, height: h, fill: opts.result ? 'none' : C.td, stroke: col, 'stroke-width': isSel('td', t.id) ? 2.5 : 1.5 }),
-      text(x + w / 2, y + 14, t.mark || 'TD', { fill: col, 'font-weight': 600 }));
+      bare ? null : text(x + w / 2, y + 14, t.mark || 'TD', { fill: col, 'font-weight': 600 }));
     for (const s of t.supports) if (s && fin(s.at)) grp.appendChild(supportMark(v, t, s, col));
     for (const l of t.loads) {
       if (!l.grid || !fin(l.grid.at)) continue;
@@ -663,8 +704,10 @@ export function drawPlan(plan, state, errors, opts = {}) {
 
   // grids (dashed, bubbles outside the plan)
   const top = v.sy(v.b.y2) - 26, left = v.sx(v.b.x1) - 26;
+  const stag = v.crop ? bubbleRows(plan, v) : null; // PDF: edge bubbles closer than a bubble apart go on a second row
   for (const gr of plan.grids) {
     if (!fin(gr.at)) continue;
+    if (v.crop && (gr.axis === 'x' ? gr.at < v.b.x1 || gr.at > v.b.x2 : gr.at < v.b.y1 || gr.at > v.b.y2)) continue; // outside the PDF crop
     const col = isSel('grid', gr.id) ? C.sel : bad.has(gr.id) ? C.err : gr.ref ? C.gridRef : C.grid;
     const grp = svg('g', { style: cursor, onClick: pick('grid', gr.id) });
     // a bounded grid (user 2026-11-05) is drawn over its extent only, with a bubble at each bounded end
@@ -673,18 +716,20 @@ export function drawPlan(plan, state, errors, opts = {}) {
       grp.appendChild(svg('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': 1, 'stroke-dasharray': '8 4 2 4' }));
       grp.appendChild(svg('line', { x1, y1, x2, y2, stroke: 'transparent', 'stroke-width': 8 }));
     };
-    const loB = fin(gr.lo), hiB = fin(gr.hi);
+    // PDF crop: a bounded end beyond the crop edge is cut there, its bubble at the edge like an unbounded grid
+    const [cLo, cHi] = !v.crop ? [-Infinity, Infinity] : gr.axis === 'x' ? [v.b.y1, v.b.y2] : [v.b.x1, v.b.x2];
+    const loB = fin(gr.lo) && gr.lo > cLo, hiB = fin(gr.hi) && gr.hi < cHi;
     if (gr.axis === 'x') {
       const x = v.sx(gr.at);
-      const yTop = hiB ? v.sy(gr.hi) - 6 : top + 10, yBot = loB ? v.sy(gr.lo) + 6 : v.sy(v.b.y1) + 12;
+      const yTop = hiB ? v.sy(gr.hi) - 6 : top + 10 - (stag ? stag.get(gr.id) || 0 : 0), yBot = loB ? v.sy(gr.lo) + 6 : v.sy(v.b.y1) + 12;
       line(x, yTop, x, yBot);
-      bubble(x, hiB ? yTop - 10 : top);
+      bubble(x, yTop - 10);
       if (loB && hiB) bubble(x, yBot + 10);
     } else {
       const y = v.sy(gr.at);
-      const xL = loB ? v.sx(gr.lo) - 6 : left + 10, xR = hiB ? v.sx(gr.hi) + 6 : v.sx(v.b.x2) + 12;
+      const xL = loB ? v.sx(gr.lo) - 6 : left + 10 - (stag ? stag.get(gr.id) || 0 : 0), xR = hiB ? v.sx(gr.hi) + 6 : v.sx(v.b.x2) + 12;
       line(xL, y, xR, y);
-      bubble(loB ? xL - 10 : left, y);
+      bubble(xL - 10, y);
       if (loB && hiB) bubble(xR + 10, y);
     }
     g.appendChild(grp);
@@ -701,7 +746,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
       // selected (user 2026-11-05): a wide halo so the wall is easy to find on the plan
       on ? svg('line', { x1, y1, x2, y2, stroke: C.sel, 'stroke-width': 18, 'stroke-opacity': 0.25, 'stroke-linecap': 'round', 'data-selhalo': '1' }) : null,
       svg('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': on ? 8 : 6, 'stroke-linecap': 'butt' }),
-      text(lx, ly, (w.mark || '') + (w.type === 'smf' ? ' ' + (w.frameType || 'SMF') + ' frame' : w.type && w.type !== 'segmented' ? ' ' + w.type.toUpperCase() : ''), { fill: col, 'font-size': on ? 12 : 10, 'font-weight': on ? 700 : null, transform: w.axis === 'x' ? `rotate(-90 ${lx} ${ly})` : null })));
+      bare ? null : text(lx, ly, (w.mark || '') + (print ? '' : w.type === 'smf' ? ' ' + (w.frameType || 'SMF') + ' frame' : w.type && w.type !== 'segmented' ? ' ' + w.type.toUpperCase() : ''), { fill: col, 'font-size': on ? 12 : 10, 'font-weight': on ? 700 : null, transform: w.axis === 'x' ? `rotate(-90 ${lx} ${ly})` : null })));
   }
 
   // walls of the story above (step 5): dashed, beside their grid; amber = ends at this floor (its force goes into this
@@ -713,7 +758,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
     const off = 5; // px beside the grid line, so a wall of this level on the same grid stays visible
     const [x1, y1, x2, y2] = w.axis === 'x' ? [v.sx(w.at) + off, v.sy(w.from), v.sx(w.at) + off, v.sy(w.to)] : [v.sx(w.from), v.sy(w.at) - off, v.sx(w.to), v.sy(w.at) - off];
     const lx = (x1 + x2) / 2 + (w.axis === 'x' ? 12 : 0), ly = (y1 + y2) / 2 + (w.axis === 'x' ? 0 : -8);
-    const label = (w.mark || '') + (w.kind === 'transfer' ? ' ↓' : ' ↕');
+    const label = (bare ? '' : (w.mark || '') + ' ') + (w.kind === 'transfer' ? '↓' : '↕');
     const grp = svg('g', { 'data-above': w.mark, 'data-kind': w.kind, style: cursor, onClick: pick('above', w.id) },
       on ? svg('line', { x1, y1, x2, y2, stroke: C.sel, 'stroke-width': 16, 'stroke-opacity': 0.25, 'stroke-linecap': 'round', 'data-selhalo': '1' }) : null,
       svg('line', { x1, y1, x2, y2, stroke: col, 'stroke-width': on ? 5 : 4, 'stroke-dasharray': '7 3', 'stroke-linecap': 'butt', opacity: 0.9 }),
@@ -749,7 +794,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
         : svg('path', { d: sgn > 0 ? `M${ax + 5} ${ay} l-6 -3.5 l0 7 z` : `M${ax - 5} ${ay} l6 -3.5 l0 7 z`, fill: col }));
     }
     const lx = (x1 + x2) / 2 + (vert ? -6 : 0), ly = (y1 + y2) / 2 + (vert ? 0 : 14);
-    grp.appendChild(text(lx, ly, p.mark + ' ' + (Math.round(p.klf * 1000) / 1000) + ' klf', { fill: col, 'font-size': 10, 'font-weight': 700, 'text-anchor': vert ? 'end' : 'middle' }));
+    if (!bare) grp.appendChild(text(lx, ly, p.mark + (print ? '' : ' ' + (Math.round(p.klf * 1000) / 1000) + ' klf'), { fill: col, 'font-size': 10, 'font-weight': 700, 'text-anchor': vert ? 'end' : 'middle' }));
     grp.appendChild(svg('title', null, 'Load from an adjacent diaphragm ' + p.mark + ': ' + (Math.round(p.V) / 1000) + ' k 1.0' + p.loadKind + ' on grid ' + p.line
       + ' as a line load of ' + (Math.round(p.klf * 1000) / 1000) + ' klf, ' + adjacentSpanText(p)));
     g.appendChild(grp);
@@ -776,7 +821,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
           const xx = xa + (xb - xa) * i / n;
           g.appendChild(svg('path', { d: `M${xx},${y0} L${xx},${ys + d * 3} M${xx - 3},${ys + d * 8} L${xx},${ys + d * 3} L${xx + 3},${ys + d * 8}`, stroke: C.load, 'stroke-width': 1, fill: 'none' }));
         }
-        g.appendChild(text((xa + xb) / 2, y0 + d * 6 + (d < 0 ? -2 : 8), fmt(s.w) + (s.w2 != null ? '→' + fmt(s.w2) : '') + ' plf', { fill: C.load, 'font-size': 10 }));
+        if (!print) g.appendChild(text((xa + xb) / 2, y0 + d * 6 + (d < 0 ? -2 : 8), fmt(s.w) + (s.w2 != null ? '→' + fmt(s.w2) : '') + ' plf', { fill: C.load, 'font-size': 10 }));
       } else {
         const xEdge = pos ?? (l.acts === '+x' ? v.b.x1 : v.b.x2);
         const xs = v.sx(xEdge), d = l.acts === '+x' ? -1 : 1;
@@ -788,7 +833,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
           const yy = ya + (yb - ya) * i / n;
           g.appendChild(svg('path', { d: `M${x0},${yy} L${xs + d * 3},${yy} M${xs + d * 8},${yy - 3} L${xs + d * 3},${yy} L${xs + d * 8},${yy + 3}`, stroke: C.load, 'stroke-width': 1, fill: 'none' }));
         }
-        g.appendChild(text(x0 + d * 8, (ya + yb) / 2, fmt(s.w) + ' plf', { fill: C.load, 'font-size': 10, 'text-anchor': d < 0 ? 'end' : 'start' }));
+        if (!print) g.appendChild(text(x0 + d * 8, (ya + yb) / 2, fmt(s.w) + ' plf', { fill: C.load, 'font-size': 10, 'text-anchor': d < 0 ? 'end' : 'start' }));
       }
     }
   }
@@ -807,7 +852,7 @@ export function drawPlan(plan, state, errors, opts = {}) {
   else lg.appendChild(svg('path', { d: 'M6,31 L44,31 M34,21 L44,31 L34,41 M16,21 L6,31 L16,41', stroke: C.load, 'stroke-width': 3, fill: 'none' }));
   lg.appendChild(text(92, 27, 'Load along ' + dir, { fill: C.load, 'font-weight': 700, 'font-size': 12 }));
   lg.appendChild(text(92, 44, plan.diaphragms.filter(x => x.dir === dir).length + ' diaphragm(s), ' + plan.tds.filter(x => x.dir === dir).length + ' TD(s)', { fill: C.load, 'font-size': 10 }));
-  root.appendChild(lg);
+  if (!print) root.appendChild(lg); // PDF: the direction is in the figure title
   // does not close (user 2026-12-10): a big red sign under the load legend — the analysis fails (checks / plan errors)
   if (opts.notClosed && opts.notClosed.count) {
     const nc = svg('g', { transform: `translate(${v.W - 150},78)`, 'data-notclosed': '1' },
@@ -824,7 +869,8 @@ export function drawPlan(plan, state, errors, opts = {}) {
     const modes = [...new Set(plan.loads.filter(l => (l.acts.endsWith('x') ? 'x' : 'y') === dir && kindOf(l) === lcs[0].kind).map(l => l.mode))];
     drawLoadProfile(g, v, lcs[0], opts.q, lcs.length, modes);
   }
-  if (notes.length) root.appendChild(text(10, lcs.length ? 16 : v.H - 10, 'Load: ' + notes.join(' · '), { 'text-anchor': 'start', fill: C.load }));
+  if (print) root.appendChild(text(10, v.H - 10, printLegend(plan, state, bare), { 'text-anchor': 'start', fill: '#374151', 'font-size': 11, 'data-print-legend': '1' }));
+  else if (notes.length) root.appendChild(text(10, lcs.length ? 16 : v.H - 10, 'Load: ' + notes.join(' · '), { 'text-anchor': 'start', fill: C.load }));
   root.appendChild(text(v.W - 40, v.H - 10, 'x →  y ↑', { fill: '#94a3b8', 'font-size': 10 }));
 
   // edge handles of the selected diaphragm / TD (drag an edge; it snaps to grid lines)
@@ -861,6 +907,14 @@ export function drawPlan(plan, state, errors, opts = {}) {
   const ci = state.sel && state.sel.kind === 'corner' ? state.sel.id : state.tool === 'cornerpick' && state.pick && !state.pick.insert ? state.pick.index : null;
   if (ci !== null && opts.outline && opts.outline[ci]) { const m = cornerMarker(v, opts.outline[ci], ci); if (m) g.appendChild(m); }
   return { svg: root, group: g, overlay, view: v };
+}
+
+// PDF plans: one legend line for the symbols whose words the print drops (bare: the force plans, no tables named)
+function printLegend(plan, state, bare) {
+  const parts = ['Solid bar = shear wall'];
+  if (shown(state, 'above') && (plan.wallsAbove || []).length) parts.push('dashed bar = wall of the story above (↓ ends here, ↕ continues down)');
+  if (!bare) parts.push('values: see the tables');
+  return parts.join(' · ');
 }
 
 // Ring + number at outline corner i (q = the stored corner { x, y }); null when it has no coordinates yet

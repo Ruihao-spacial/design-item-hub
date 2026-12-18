@@ -56,7 +56,13 @@ for (const c of cases) {
       for (const s of secs) if (s.elevation) assert.ok(s.elevation.renderFn().tagName.toLowerCase() === 'svg');
       const txt = JSON.stringify(secs.map(s => ({ ...s, elevation: undefined })));
       assert.ok(!/NaN|undefined/.test(txt), rep + ' PDF has no NaN / undefined');
+      // report guide: design basis table first, kip with level tag, no x̄ (pdf.js drops the bar), ≤ 8 columns
+      assert.deepEqual(secs[0].table.headers, ['Parameter', 'Value', 'Unit', 'Ref']);
+      assert.ok(!/x̄|\(k\)|\(k @/.test(txt), rep + ' no x̄ and no "k" units');
+      for (const s of secs) if (s.table) assert.ok(s.table.headers.length <= 8, rep + ' ' + s.title + ' ≤ 8 columns');
     }
+    const linked = diaphragmToLrs.pdfSections({ ...c.inputs, refs: { elfSource: 'e1' } }, out, { items: [], source: id => (id === 'e1' ? '#1 ELF' : null) });
+    assert.ok(linked[0].table.rows.some(r => r[3] === 'from #1 ELF'), 'F_x names its ELF source');
     diaphragmToLrs.renderOutputs(document.createElement('div'), out);
   });
   test(c.id + ' T3 golden output', () => {

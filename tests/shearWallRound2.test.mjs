@@ -156,7 +156,7 @@ test('R4: Forces tab with Ω₀ LCs, LC tables in the PDF and the Summary tab', 
   renderLineResults(b, ln, o.perDirection[0], { tab: 'forces', forcesKey: omKey, onTab() {} });
   assert.ok(b.textContent.includes('forces only') && b.querySelector('select').value === omKey);
   const secs = shearWallDesign.pdfSections(inp);
-  assert.ok(secs.some(s => s.title === 'Load Combinations') && secs.some(s => s.title === 'Load Cases (unfactored)'));
+  assert.ok(secs.some(s => s.title === 'Load combinations') && secs.some(s => s.title === 'Load cases (unfactored)'));
   const form = document.createElement('div');
   shearWallDesign.renderForm(form, JSON.parse(JSON.stringify(inp)), () => {}, [], () => {});
   assert.ok(form.textContent.includes('Load Combinations') && form.textContent.includes('LC1'));
@@ -324,7 +324,8 @@ test('WSWH UI: Strong-Wall tab, PDF section, Summary settings and wall panel ren
   assert.ok(b.textContent.includes('base moment check'));
   assert.ok(b.textContent.includes('WSWH-AB'));
   const secs = shearWallDesign.pdfSections(inp);
-  assert.ok(secs.some(s => /Strong-Wall WSWH$/.test(s.title)));
+  // user 2026-12-17: the 10-column panel table prints as two (panels / capacity)
+  assert.ok(secs.some(s => /Strong-Wall WSWH — panels$/.test(s.title)) && secs.some(s => /Strong-Wall WSWH — capacity$/.test(s.title)));
   assert.ok(secs.some(s => /two-story stack/.test(s.title)));
   const form = document.createElement('div');
   shearWallDesign.renderForm(form, JSON.parse(JSON.stringify(inp)), () => {}, [], () => {});
