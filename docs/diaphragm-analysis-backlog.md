@@ -34,8 +34,14 @@ Guide: `docs/diaphragm-analysis.md`. Book cases: `docs/diaphragm-analysis-book-c
 **Fixes 2026-12-15 (cd463b1, in PR #12):** (a) a plan edge / corner / wall end snapped to a grid keeps the grid's exact value (`onGrid` in `tdPlanEditor.js`; was rounded to 0.01 ft — prod 26031 "DA - Roof" E1: grid B 18.4375 vs D2 edge 18.44); (b) input widths (every number box fits -10.11 / 7.654, `styles.css`); (c) ELF follows the linked Base Shear "Flexible diaphragm" (no second Ω₀ reduction, `omega0Reduced`).
 **After deploy (user, in the app):** 26031 "DA - Roof": move D2's left edge (and the other 18.44 edges) onto grid B (18.4375) → E1 clears. ELF items with a "Flexible diaphragm (Ω₀ − 0.5)" link notice → Update from linked items (local 26032 ELF is one). 26011-Main 2nd Floor SWD → Update and save (from PR #11).
 **Next session (set 2026-12-15, user):**
-1. **Export review (round item 4)** — the user reviews how Export PDF / Print Project follow new features, with Claude:
-   which inputs and results each module's `pdfSections` prints, what a new feature must add there, and any gaps found.
+1. **Export review (round item 4) — DONE 2026-12-17 (PR #18, 66382fc).** Rules for every report and the new-feature
+   checklist: `docs/pdf-report-guide.md` (+ repo `CLAUDE.md`). DA PDF now: Design basis table (sources via
+   `ctx.source`), Method with worked rows, heading per load case, forces in kip with level tags, Checks table with
+   OK / WARN / NG; print plans cropped, wall marks only, no "Load along" box; force plans without D / TD / wall labels;
+   member plan at the ASD collector level only — diagrams + "B · T/C 1.11" labels, no member table; framed collector
+   graphs page per direction (crossing grids on x); net / basic / TD shear plans print one governing value per cell.
+   Print-only paths sit behind `opts.print` / `ov.print` (screen unchanged). Open: a few member labels cross a
+   neighbouring member where members are dense (around G / H.3 in t98).
 2. **Adjacent diaphragm load on an offset wall line — plan, awaits the user's go** (today refused with `adj-offset-line`):
    - Why it fails now: an offset wall line is one line of resistance made of walls on two grids (26998 Roof C/D). The
      closure solver splits the line's force between the two grids by Shear Wall Design's shares, and a strut TD carries

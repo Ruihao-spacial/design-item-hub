@@ -40,7 +40,8 @@ src/
   admin.js                 — admin-only Edge Function client
   db.js                    — all Supabase database queries
   clone.js                 — Clone Project / Duplicate: item rows to insert, links remapped to the copies (pure, tested)
-  pdf.js                   — PDF calc-sheet generation
+  pdf.js                   — PDF calc-sheet generation (frame, headings, tables, drawings, Spacial brand option)
+  pdfFormat.js             — shared PDF number formats (kip / psf / plf / coefficients), status words, governing mark
   supabaseClient.js        — Supabase client init
   styles.css               — design tokens + all component styles
   utils.js                 — DOM helper (el), formatting, toasts
@@ -298,4 +299,7 @@ Diaphragm to LRS is the reference implementation (`diaphragmToLrsMigrate.js`, `n
 - **PDF export** (`src/pdf.js`, all calculators; rules for every report and new module: `docs/pdf-report-guide.md`): rebuilt at every click from the saved inputs (results recalculated; unsaved edits are not printed); a new result shows only where the module's `pdfSections` prints it. Project print (project page → Print Project…) puts the ticked calculations in one PDF. The Export PDF button sits in a toolbar at the top of every calculator (`itemForm.js`); a module that declares `pdfOptions = { key, label, options }` gets a report dropdown next to it (Shear Wall: Summary / Detailed). Sections may set `heading` (large wall-line title), `landscape`, `pageBreakBefore`; table cells may be `{ t, color }`; text supports `_{…}` subscripts and Greek / arrow / math signs (drawn with the PDF Symbol font).
 
 - **No real-time edit locking**: Postgres writes are last-writer-wins. The audit ledger preserves every committed mutation, while the calculation's convenience revision array remains capped.
-- **PDF calc-sheet template**: currently a generic layout (header, input/output tables, signature block). A firm-specific template redesign is planned.
+- **PDF format** (2026-12-17, PR #18): every report follows `docs/pdf-report-guide.md` (design basis table, method
+  with worked numbers, kip + level tags, sources named, headings repeated per page, OK / WARN / NG). Optional
+  "Spacial brand" tick at Export PDF / Print Project (Inter in `public/fonts`, logo `public/brand`). Open follow-ups:
+  listed at the end of the guide.

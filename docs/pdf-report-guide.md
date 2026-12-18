@@ -59,6 +59,16 @@ before it ships. The aim: a plan checker can follow every number without the app
 - Landscape page, fitted to the width; title above; legend and caption directly under the drawing.
 - Print shows names and the drawing's own values only; values that are in a table are not repeated on the drawing.
 
+## Open follow-ups (2026-12-17, after PR #18)
+1. Browser check: Export PDF and Print Project, with and without the Spacial brand tick (fonts / logo load from the
+   deployed site; all review prints were made in node).
+2. Base Shear: the flexible-diaphragm Ω₀ row cites Table 12.2-1 footnote "b" — engineer to confirm the letter for
+   ASCE 7-22.
+3. ELF notes: "forces are strength level (1.0E); Ω₀ items are the overstrength effect (§12.4.3)" — engineer to confirm.
+4. Base Shear: S_DS, S_D1, T_a print in both the design basis table and the Method — keep them in the Method only.
+5. Flat Load: the last page can hold a single note line.
+6. Diaphragm Analysis member plan: a few run labels cross a neighbouring member where members are dense.
+
 ## New module checklist
 - [ ] Sections follow the order in §2
 - [ ] Every value has a unit and a reference (§3)

@@ -20,6 +20,17 @@ the local DB (README, Tests).
   `line.planOrigin` are optional, absent = before). Freeze identical (36 repo / 37 DB items).
 
 ## Next session — start here (set 2026-12-17)
+**PDF round 2026-12-17 (PR #18 merged, 66382fc):** the SWD PDF was reworked with the user (presentation only — freeze
+check identical except `pdf` / PDF elevation parts; baseline rewritten). Per wall line: heading repeated on every page;
+two-column Line summary (+ line definition and lateral loads per level, with the DA source); one numbered Notes list
+(floor depth, ground-depth assumption, wall height); Walls (definition) with length, Grids column (plan-linked items
+only) and FTAO openings as notes; one shear distribution table per level (one Share % column when E = W); wall
+schedule split into "sheathing and forces" / "hardware" (FTAO strap column); no deflection-warnings section; ONE
+elevation (end forces, hardware view dropped) printed at 4×, lighter fills, dark marks, "P-n Ω₀" on Ω₀ posts,
+"BM-n · design deferred" on transfer beams. Forces "kip" + level tag; Design data = Parameter | Value | Unit | Ref
+table; "← used" prints "(governs)". tc1 sample 13 → 8 pages. Rules: `docs/pdf-report-guide.md`.
+**Open from that round:** browser check of Export PDF / Print Project with and without the "Spacial brand" tick;
+capacity-basis cells in the distribution table still whole plf (shared screen helper).
 **State 2026-12-17:** **PR #14 merged 2026-12-16** (66d6367, master 6a7f8d8); its docs commits (d0d2ab2, 6e6a645) went to master via the
 docs PR of 2026-12-17. npm test green. Built 2026-12-16 (user list): **perpendicular beam** under a wall (beam into
 / out of the page, `line.crossBeams`, receiver `cross_beam`, reported per combination incl. Ω₀, beam design deferred,
