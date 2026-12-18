@@ -168,10 +168,12 @@ test('Line status, results and PDF show the blank-depth warning as WARN, not NG'
   const inputs = model({ depth: '' });
   const outputs = shearWallDesign.calc(inputs);
   const secs = shearWallDesign.pdfSections({ ...inputs, pdfReport: 'summary' });
-  const sec = secs.find(s => /Floor plate depth not entered/.test(s.title || ''));
-  assert.ok(sec && sec.rows.length === 1 && /row "2nd Floor"/.test(sec.rows[0][1].t), 'PDF warning: the floor row only');
-  const note = secs.find(s => /Ground depth note/.test(s.title || ''));
-  assert.ok(note && /^ⓘ Ground depth/.test(note.rows[0][1]), 'PDF note: the Ground row, plain text');
+  // user 2026-12-17: the line's notes are one numbered list — the floor row as a warning note, the ground row as a plain
+  // assumption (no ⓘ, not a "Ground depth note")
+  const notes = secs.filter(s => s.title === 'Notes' && /Floor plate depth not entered|Assumption: ground depth/.test(s.text || '')).map(s => s.text).join('\n');
+  assert.equal((notes.match(/Floor plate depth not entered/g) || []).length, 1, 'PDF warning: the floor row only');
+  assert.ok(/row "2nd Floor"/.test(notes), notes);
+  assert.ok(/Assumption: ground depth \(1st floor to top of concrete\) not entered — 0 in used/.test(notes), 'PDF assumption: the Ground row, plain text');
   const front = secs.find(s => s.title === 'Wall lines');
   assert.equal(front.table.rows[0][3].t, 'WARN');
   const box = document.createElement('div');
@@ -193,7 +195,7 @@ test('Blank Ground only (floors entered): a note, not a warning — line status 
   const secs = shearWallDesign.pdfSections({ ...inputs, pdfReport: 'summary' });
   const secs0 = shearWallDesign.pdfSections({ ...model({ depth: '12', ground: '0' }), pdfReport: 'summary' });
   assert.ok(!secs.some(s => /Floor plate depth not entered/.test(s.title || '')));
-  assert.ok(secs.some(s => /Ground depth note/.test(s.title || '')));
+  assert.ok(secs.some(s => s.title === 'Notes' && /Assumption: ground depth/.test(s.text || '')));
   assert.deepEqual(secs.find(s => s.title === 'Wall lines').table.rows[0][3], secs0.find(s => s.title === 'Wall lines').table.rows[0][3]);
 });
 

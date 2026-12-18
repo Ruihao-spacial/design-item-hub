@@ -292,7 +292,7 @@ test('Openings definition renders: form, results, PDF sections, elevations', () 
   assert.ok(form.textContent.includes('Story drift'), 'sub-tab switches');
   // PDF per wall line (user 2026-10-01): Summary = schedules; Detailed adds the calcs (FTAO, deflection terms, forces, checks)
   const titles = shearWallDesign.pdfSections({ ...inp, pdfReport: 'summary' }).map(x => x.title).join(' | ');
-  for (const t of ['Load Combinations', 'Wall lines', 'N-S / A — Wall schedule', 'N-S / A — Story drift', 'N-S / A — Elevation']) assert.ok(titles.includes(t), 'Summary PDF has ' + t);
+  for (const t of ['Load combinations', 'Wall lines', 'wall schedule, sheathing and forces', 'wall schedule, hardware', 'Story drift', 'Elevation — end forces']) assert.ok(titles.includes(t), 'Summary PDF has ' + t);
   for (const t of ['FTAO SW-1', 'Wall deflection', 'LRFD Forces']) assert.ok(!titles.includes(t), 'Summary PDF has no ' + t);
   const det = shearWallDesign.pdfSections({ ...inp, pdfReport: 'detailed' }).map(x => x.title).join(' | ');
   // the calc sheet is the tool's (user 2026-10-01): the FTAO part is its C1–C2 section

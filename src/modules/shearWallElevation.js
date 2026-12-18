@@ -70,7 +70,8 @@ const PDF_PALETTE = {
   border: '#d1d5db', borderLight: '#e5e7eb',
   beam: '#7c3aed', post: '#7c3aed', selected: WALL_SELECTED, warn: WARN_COLOR,
   pass: '#15803d', stale: '#b45309', fail: '#dc2626',
-  wall: '#2563eb', wallPass: '#22c55e', wallWarn: '#eab308', wallFail: '#dc2626',
+  // lighter wall fills than the screen so the labels on them read on paper (user 2026-12-17)
+  wall: '#93c5fd', wallPass: '#86efac', wallWarn: '#fde047', wallFail: '#fca5a5',
   source: '#f59e0b', receiver: '#16a34a',
   tension: '#dc2626', compression: '#2563eb',
   bandFill: '#f3f4f6', bandOpacity: 0.8, bandLine: '#e5e7eb', rowLabel: '#9ca3af',
@@ -130,6 +131,13 @@ function createLabelPlacer(bounds) {
 function wallText(attrs, text) {
   const g = svgEl('g', { 'pointer-events': 'none' });
   g.appendChild(svgEl('text', { ...attrs, stroke: 'rgba(0,0,0,0.55)', 'stroke-width': '3', 'paint-order': 'stroke', 'stroke-linejoin': 'round' }, text));
+  return g;
+}
+
+// PDF: the same label group as wallText, dark text without the halo (white text + dark halo looked hollow printed)
+function printWallText(attrs, text, P) {
+  const g = svgEl('g', { 'pointer-events': 'none' });
+  g.appendChild(svgEl('text', { ...attrs, fill: attrs.fill === '#fff' ? P.ink : attrs.fill }, text));
   return g;
 }
 
@@ -635,10 +643,13 @@ function drawTransferElements(S) {
       'stroke-width': isSel ? 2.5 : 0.5, rx: 1, 'pointer-events': 'none',
     }));
     if (bw > 30) {
+      // print (user 2026-12-17): the beam says on the drawing that its design is deferred
+      const mk = b.mark || 'BM', longT = mk + ' · design deferred', shortT = mk + ' (deferred)';
+      const txt = H ? mk : bw >= textW(longT, 7) + 8 ? longT : bw >= textW(shortT, 7) + 8 ? shortT : mk;
       svg.appendChild(svgEl('text', {
         x: bx + bw / 2, y: by + BEAM_H / 2 + 0.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
         fill: '#fff', 'font-size': '7', 'font-weight': '700', 'pointer-events': 'none',
-      }, b.mark || 'BM'));
+      }, txt));
     }
     L.reserve({ x: bx, y: by, w: bw, h: BEAM_H });
 
@@ -815,7 +826,10 @@ function drawTransferElements(S) {
     const isSel = p.id === sel.postId;
     const pp = ppMap[p.id];
     const edit = pp ? 'post:' + p.id : null;
-    const mark = { attrs: { fill: isSel ? P.selected : P.post, 'font-size': '9', 'font-weight': '700' }, text: p.mark || p.id, edit };
+    // print, end-forces view (user 2026-12-17): a post sized for Ω₀ ASD carries the Ω₀ mark next to its name — the
+    // forces drawn are the ASD envelope, the post was designed for the larger Ω₀ ASD load (legend + posts table)
+    const omegaMark = !H && !layout.showHW && isOmegaPost(pp);
+    const mark = { attrs: { fill: isSel ? P.selected : P.post, 'font-size': '9', 'font-weight': '700' }, text: (p.mark || p.id) + (omegaMark ? ' ' + OMEGA_MARK : ''), edit };
     let size = null;
     if (pp && layout.showHW) {
       const manual = !!p.postOverride;
@@ -1201,6 +1215,7 @@ export function elevationLegendItems(P, { forces, hw, live, omega, beams, xbeams
   items.push(live ? ['✎', P.inkSecondary, 'manual override (click nailing / hardware to change)'] : ['*', P.ink, 'manual override']);
   if (beams) items.push(['BM', P.beam, 'transfer beam — beam design deferred (not sized here; its reactions, incl. Ω₀, are shown)']);
   if (hw && omega) items.push([OMEGA_MARK, P.beam, 'post designed for the Ω₀ ASD combination (support of a transfer beam)']);
+  else if (forces && omega && !live) items.push([OMEGA_MARK, P.beam, 'post designed for the Ω₀ ASD load — larger than the ASD forces shown here (see the posts table)']);
   if (frames) items.push(['MF', FRAME_COLOR, 'steel moment frame — ' + FRAME_DEFERRED + '; it takes the story shear of the line; column forces ± V·h / L (approximate)']);
   if (xbeams) items.push(['⊠', P.beam, 'perpendicular beam (into / out of the page) — beam design deferred; the loads landing on it are shown' + (forces ? ' (Ω₀: its Ω₀ ASD load is larger)' : '')]);
   if (hw) items.push({ note: 'Wall HW row: HD / strap, then the end post (left end at left, right end at right) · Post HW: post-base hardware, tagged with its post (P-1: …) · beam supports tagged with the beam (BM-1: …) · in the wall: nailing + sheathing D/C' });
@@ -1416,7 +1431,8 @@ export function drawElevationScene(S) {
     }
 
     const markLabel = w.mark || w.id;
-    const put = (attrs, text) => { labelLayer.appendChild(wallText(attrs, text)); placer.reserveText(attrs, text); };
+    // PDF: dark wall marks without the halo (white text + dark halo looked hollow when printed)
+    const put = (attrs, text) => { labelLayer.appendChild(live ? wallText(attrs, text) : printWallText(attrs, text, P)); placer.reserveText(attrs, text); };
     if (frameWall) {
       const ft = frameTypeOf(pw);
       const fr = results ? findWallResultIn(results, w.id) : null;
@@ -2995,7 +3011,7 @@ function blockedIntervals(line) {
 // each part ends in a gap between elements where one exists, the next starts 1 ft before that cut.
 export function planPdfElevation(line, availW) {
   const totalLen = parseFloat(line.totalLength) || 60;
-  const capFt = (pt) => (availW - GUTTER - 20) / pt;
+  const capFt = (pt) => (availW - GUTTER - 20) / pt; // scale choice unchanged (pdf.js fits the extra end pad)
   // only the length that holds elements is split: empty line length past the last element is not a part of its own
   const blocks0 = blockedIntervals(line);
   const contentEnd = blocks0.length ? Math.min(totalLen, Math.ceil(Math.max(...blocks0.map(b => b[1])))) : totalLen;
@@ -3035,10 +3051,12 @@ function partNotes(line, levels, results, mode, view) {
 }
 const notesHeight = (notes) => (notes.length ? 6 + NOTE_ROW_H * notes.length : 0);
 // Size (pt) of one part of the PDF elevation. results: the line results (object) or true / false (size without notes)
+// room right of the line end for the last ruler number and 'ft' (20 cut "30 ft")
+const PDF_END_PAD = 32;
 export function pdfElevationPartSize(line, levels, results, mode, view) {
   const hasResults = !!results;
   const l = computeElevationLayout(line, levels, { ...pdfLayoutOpts(results, mode), pxPerFt: view.pxPerFt });
-  const w = Math.round(Math.max(GUTTER + (view.x1 - view.x0) * view.pxPerFt + 20, hasResults ? LEGEND_MIN_W : 0));
+  const w = Math.round(Math.max(GUTTER + (view.x1 - view.x0) * view.pxPerFt + PDF_END_PAD, hasResults ? LEGEND_MIN_W : 0));
   const legendH = hasResults ? legendLayout(pdfLegendItems(mode, results), GUTTER, w - 10).h + 8 : 0;
   const notes = results && typeof results === 'object' ? partNotes(line, levels, results, mode, view) : [];
   return { w, h: Math.round(l.totalH + legendH + notesHeight(notes)) };
@@ -3052,7 +3070,7 @@ export function renderElevationForPdf(line, levels, wallDLTypes, lineResults, wi
   const layout = computeElevationLayout(line, levels, { ...pdfLayoutOpts(lineResults, mode), pxPerFt: view.pxPerFt });
   const P = PDF_PALETTE, px = view.pxPerFt;
   const { w, h } = pdfElevationPartSize(line, levels, lineResults || false, mode, view);
-  const bodyW = (view.x1 - view.x0) * px + 20;
+  const bodyW = (view.x1 - view.x0) * px + PDF_END_PAD;
   const outer = svgEl('svg', { xmlns: 'http://www.w3.org/2000/svg', width: w, height: h, viewBox: '0 0 ' + w + ' ' + h, 'font-family': ELEV_FONT });
   outer.appendChild(svgEl('rect', { x: 0, y: 0, width: w, height: h, fill: P.surface }));
   const win = (x, vx, vw) => {

@@ -1,5 +1,6 @@
 import { el, clearEl, numOrBlank, sameNumber } from '../utils.js';
-import { rich } from '../richText.js';
+import { rich, richRuns } from '../richText.js';
+import { fmt, LEVEL, governs } from '../pdfFormat.js';
 
 const round2 = v => Math.round(v * 100) / 100;
 const round4 = v => Math.round(v * 10000) / 10000;
@@ -371,124 +372,98 @@ export const elfDiaphragmCollector = {
     outputTable('Collector Forces (§12.10.2.1)', COLL_COLS(o), outputs.collectorTable.map(r => collRow(r, o, n2, n3)));
   },
 
-  pdfSections(inputs, outputs) {
+  // PDF (docs/pdf-report-guide.md): design basis (with sources), method worked for one level, tables, numbered notes
+  pdfSections(inputs, outputs, ctx) {
     const sections = [];
     if (!outputs) return sections;
-
-    const sds = inputs.sds || '—';
-    const cs = inputs.cs || '—';
-    const ie = inputs.ie || '—';
-    const omega0 = inputs.omega0 || '—';
-    const rho = inputs.rho || '—';
-    const k = inputs.k || '—';
-
-    sections.push({
-      title: 'Seismic Parameters',
-      rows: [
-        ['S_{DS}', sds], ['C_{s}', cs], ['I_{e}', ie],
-        ['Ω₀', omega0], ['ρ', rho], ['k', k],
-        ['Base shear V = C_{s}·W (Eq. 12.8-1)', outputs.baseShear.toFixed(2) + ' kip'],
-        ['Total W', outputs.totalW.toFixed(1) + ' kip'],
-      ],
-    });
-
     const o = outputs.options || {};
-    sections.push({
-      title: 'Options',
-      rows: [
-        ['Light-frame diaphragm', o.omega0Reduced ? 'Yes — Ω₀ = ' + (o.omegaCollector ?? '') + ' already reduced by 0.5 in the linked Seismic Base Shear (flexible diaphragm); used in collector items (1) and (2)'
-          : o.lightFrame ? 'Ω₀ − 0.5, not less than 2.0 → Ω₀ = ' + (o.omegaCollector ?? '') + ' in collector items (1) and (2)' : 'No'],
-        ['25 % increase (§12.3.3.5)', o.increase25 ? 'Applied to F_{px,des} and collector item (3) / the exception (never with Ω₀)' : 'No'],
-        ['Braced entirely by wood light-frame shear walls (§12.10.2.1 Exception)', o.woodWallException ? 'Yes — F_{c} = ρ·F_{px,des}' + (o.increase25 ? ' × 1.25' : '') + ', no Ω₀' : 'No'],
-      ],
-    });
+    const refs = inputs.refs || {};
+    const src = id => (id && ctx && ctx.source ? ctx.source(id) : null);
+    const massSrc = src(refs.massSource), bsSrc = src(refs.baseShearSource);
+    const from = (s, code) => (s ? 'from ' + s : code);
+    const eq = str => richRuns(str);
+    const inc = o.increase25 ? '1.25·' : '';
 
-    // headers: the same column definitions as the screen (label + reference), markup _{…} / ^{…}; equal widths
-    const n2 = x => (Number.isFinite(x) ? x.toFixed(2) : '—'), n3 = x => (Number.isFinite(x) ? x.toFixed(3) : '—'), n4 = x => (Number.isFinite(x) ? x.toFixed(4) : '—');
-    const pdfTable = (cols, rows) => ({ headers: cols.map(([l, u, e]) => l + (u ? ' (' + u + ')' : '') + (e ? ' [' + e + ']' : '')), rows, colWidths: cols.map(() => 1 / cols.length) });
-    sections.push({ title: 'ELF Story Shear — ASCE 7-22 §12.8',
-      table: pdfTable(ELF_COLS, outputs.elfTable.map(r => [r.level, n2(r.wx), n2(r.hx), n2(r.wxhk), n4(r.cvx), n2(r.fx), n2(r.vx)])) });
-    sections.push({ title: 'Diaphragm Design Forces — ASCE 7-22 §12.10.1.1',
-      table: pdfTable(DIAPH_COLS(o), outputs.diaphragmTable.map(r => diaphRow(r, o, n2, n3))) });
-    sections.push({ text: OMEGA_NOTE(o) });
-    sections.push({ title: 'Collector Design Forces — ASCE 7-22 §12.10.2.1',
-      table: pdfTable(COLL_COLS(o), outputs.collectorTable.map(r => collRow(r, o, n2, n3))) });
+    // design basis: inputs, values from linked items, options as statements
+    const basis = [
+      ['W (Σw_{x})', fmt.kip(outputs.totalW), 'kip', massSrc ? 'w_{x}, h_{x} from ' + massSrc : ''],
+      ['S_{DS}', fmt.coef(inputs.sds), 'g', from(bsSrc, '§11.4.5')],
+      ['C_{s}', fmt.cs(inputs.cs), '', from(bsSrc, '§12.8.1.1')],
+      ['I_{e}', fmt.factor(inputs.ie), '', from(bsSrc, 'Table 1.5-2')],
+      ['Ω_{0}', fmt.factor(inputs.omega0), '', from(bsSrc, 'Table 12.2-1')],
+      ['ρ', fmt.factor(inputs.rho), '', '§12.3.4'],
+      ['k', fmt.factor(inputs.k), '', from(bsSrc, '§12.8.3')],
+      ...(o.woodWallException ? [] : [['Flexible diaphragm', o.omega0Reduced ? 'Ω_{0} = ' + fmt.factor(o.omegaCollector) + ' already reduced by 0.5 in the linked Seismic Base Shear; used in collector items (1) and (2)'
+        : o.lightFrame ? 'Light-frame diaphragm: Ω_{0} − 0.5, not less than 2.0 = ' + fmt.factor(o.omegaCollector) + ' in collector items (1) and (2)'
+          : 'Not reduced: Ω_{0} = ' + fmt.factor(o.omegaCollector) + ' in collector items (1) and (2)', '', 'Table 12.2-1 footnote b']]),
+      ['25 % increase', o.increase25 ? 'Applied to F_{px,des} and to collector item (3) / the exception, never to a force with Ω_{0}' : 'Not applied', '', '§12.3.3.5'],
+      ['Collector force', o.woodWallException ? 'Structure braced entirely by wood light-frame shear walls: F_{c} = ' + inc + 'ρ·F_{px,des}, no Ω_{0}'
+        : 'F_{c} = max of items (1) Ω_{0}·F_{x}, (2) Ω_{0}·F_{px,des}, (3) ' + inc + 'ρ·F_{px,min}', '', o.woodWallException ? '§12.10.2.1 Exception' : '§12.10.2.1'],
+    ];
+    sections.push({ title: 'Design basis — ASCE 7-22',
+      table: { headers: ['Parameter', 'Value', 'Unit', 'Ref'], rows: basis, colWidths: [0.18, 0.47, 0.07, 0.28], roomy: true } });
 
-    if (inputs.notes) sections.push({ title: 'Notes', text: inputs.notes });
+    // method: each equation once, worked for one level (the second from the top: its sums include a level above)
+    const et = outputs.elfTable || [], dt = outputs.diaphragmTable || [], ct = outputs.collectorTable || [];
+    const i = Math.min(1, et.length - 1);
+    if (i >= 0) {
+      const e = et[i], d = dt[i], c = ct[i], lv = e.level || '(unnamed)';
+      const sumWh = et.reduce((s, r) => s + r.wxhk, 0);
+      const above = et.slice(0, i + 1);
+      const sumF = above.reduce((s, r) => s + r.fx, 0), sumW = above.reduce((s, r) => s + r.wx, 0);
+      const plus = (rows, key) => rows.map(r => fmt.kip(r[key])).join(' + ');
+      const eqs = [
+        { desc: 'Story forces — §12.8', parts: [] },
+        { ref: 'Eq. 12.8-1', parts: eq('V = C_{s}·W = ' + fmt.cs(inputs.cs) + '·' + fmt.kip(outputs.totalW) + ' = ' + fmt.kip(outputs.baseShear) + ' kip') },
+        { ref: 'Eq. 12.8-13', parts: eq('C_{vx} = w_{x}·h_{x}^{k} / Σ(w_{i}·h_{i}^{k}) = ' + fmt.kip(e.wxhk) + ' / ' + fmt.kip(sumWh) + ' = ' + fmt.coef(e.cvx)) },
+        { ref: 'Eq. 12.8-12', parts: eq('F_{x} = C_{vx}·V = ' + fmt.coef(e.cvx) + '·' + fmt.kip(outputs.baseShear) + ' = ' + fmt.kip(e.fx) + ' kip') },
+        { ref: 'Eq. 12.8-14', parts: eq('V_{x} = ΣF_{i} = ' + plus(above, 'fx') + ' = ' + fmt.kip(e.vx) + ' kip') },
+        { desc: 'Diaphragm design force — §12.10.1.1', parts: [] },
+        { ref: 'Eq. 12.10-1', parts: eq('F_{px} = (ΣF_{i} / Σw_{i})·w_{px} = (' + fmt.kip(sumF) + ' / ' + fmt.kip(sumW) + ')·' + fmt.kip(d.wpx) + ' = ' + fmt.kip(d.fpxCalc) + ' kip') },
+        { ref: 'Eq. 12.10-3', parts: eq('F_{px,min} = 0.2·S_{DS}·I_{e}·w_{px} = 0.2·' + fmt.coef(inputs.sds) + '·' + fmt.factor(inputs.ie) + '·' + fmt.kip(d.wpx) + ' = ' + fmt.kip(d.fpxMin) + ' kip') },
+        { ref: 'Eq. 12.10-2', parts: eq('F_{px,max} = 0.4·S_{DS}·I_{e}·w_{px} = 0.4·' + fmt.coef(inputs.sds) + '·' + fmt.factor(inputs.ie) + '·' + fmt.kip(d.wpx) + ' = ' + fmt.kip(d.fpxMax) + ' kip') },
+        { ref: '§12.10.1.1', parts: eq('F_{px,des} = min(max(F_{px}, F_{px,min}), F_{px,max}) = ' + fmt.kip(d.fpxDesign) + ' kip' + (o.increase25 ? ';  1.25·F_{px,des} = ' + fmt.kip(d.fpxDesignInc) + ' kip (§12.3.3.5)' : '')) },
+        { ref: 'to DA', parts: eq('k_{D} = ' + inc + 'F_{px,des} / F_{x} = ' + fmt.kip(d.fpxDesignInc) + ' / ' + fmt.kip(e.fx) + ' = ' + fmt.coef(d.kD)) },
+        { desc: 'Collector design force — §12.10.2.1', parts: [] },
+      ];
+      if (o.woodWallException) {
+        eqs.push({ ref: '§12.10.2.1 Exc.', parts: eq('F_{c} = ' + inc + 'ρ·F_{px,des} = ' + inc + fmt.factor(inputs.rho) + '·' + fmt.kip(d.fpxDesign) + ' = ' + fmt.kip(c.designForce) + ' kip') });
+      } else {
+        const om = fmt.factor(o.omegaCollector);
+        eqs.push(
+          { ref: '§12.10.2.1 (1)', parts: eq('(1) Ω_{0}·F_{x} = ' + om + '·' + fmt.kip(e.fx) + ' = ' + fmt.kip(c.omega0Fx) + ' kip') },
+          { ref: '§12.10.2.1 (2)', parts: eq('(2) Ω_{0}·F_{px,des} = ' + om + '·' + fmt.kip(d.fpxDesign) + ' = ' + fmt.kip(c.omega0Fpx) + ' kip') },
+          { ref: '§12.10.2.1 (3)', parts: eq('(3) ' + inc + 'ρ·F_{px,min} = ' + inc + fmt.factor(inputs.rho) + '·' + fmt.kip(d.fpxMin) + ' = ' + fmt.kip(c.minForce) + ' kip') },
+          { ref: '§12.10.2.1', parts: [...eq('F_{c} = max((1), (2), (3)) = '), { t: fmt.kip(c.designForce) + ' kip', bold: true }, ...eq('  (item (' + c.governs + ') governs)')] });
+      }
+      eqs.push({ ref: 'to DA', parts: eq('k_{C} = F_{c} / F_{x} = ' + fmt.kip(c.designForce) + ' / ' + fmt.kip(e.fx) + ' = ' + fmt.coef(c.kC)) });
+      sections.push({ title: 'Method — worked for ' + lv, equations: eqs });
+    }
 
-    // Equations page
-    sections.push({
-      title: 'Design Equations — ASCE 7-22',
-      pageBreakBefore: true,
-      equations: [
-        { desc: 'Equivalent Lateral Force Procedure (§12.8)',
-          parts: [] },
-        { ref: 'Eq. 12.8-1',
-          parts: [{ t: 'V = C' }, { t: 's', sub: true }, { t: ' · W' }] },
-        { ref: 'Eq. 12.8-13',
-          parts: [
-            { t: 'C' }, { t: 'vx', sub: true }, { t: ' = (w' }, { t: 'x', sub: true },
-            { t: ' · h' }, { t: 'x', sub: true }, { t: 'k', sup: true },
-            { t: ') / ' }, { t: 'S', greek: true }, { t: '(w' }, { t: 'i', sub: true },
-            { t: ' · h' }, { t: 'i', sub: true }, { t: 'k', sup: true }, { t: ')' },
-          ] },
-        { ref: 'Eq. 12.8-12',
-          parts: [{ t: 'F' }, { t: 'x', sub: true }, { t: ' = C' }, { t: 'vx', sub: true }, { t: ' · V' }] },
-        { ref: 'Eq. 12.8-14',
-          parts: [{ t: 'V' }, { t: 'x', sub: true }, { t: ' = ' }, { t: 'S', greek: true }, { t: 'F' }, { t: 'i', sub: true }] },
+    // results tables: headers = symbol, unit, level; code references in the Method and the notes
+    const E = LEVEL.E;
+    const roomy = (headers, rows) => ({ headers, rows, roomy: true });
+    sections.push({ title: 'ELF story forces — §12.8',
+      table: roomy(['Level', 'w_{x} (kip)', 'h_{x} (ft)', 'w_{x}·h_{x}^{k}', 'C_{vx}', 'F_{x} (kip, ' + E + ')', 'V_{x} (kip, ' + E + ')'],
+        et.map(r => [r.level || '(unnamed)', fmt.kip(r.wx), fmt.ft(r.hx), fmt.kip(r.wxhk), fmt.coef(r.cvx), fmt.kip(r.fx), fmt.kip(r.vx)])) });
+    sections.push({ title: 'Diaphragm design forces — §12.10.1.1',
+      table: roomy(['Level', 'w_{px} (kip)', 'F_{px} (kip, ' + E + ')', 'F_{px,min} (kip, ' + E + ')', 'F_{px,max} (kip, ' + E + ')', 'F_{px,des} (kip, ' + E + ')',
+        ...(o.increase25 ? ['1.25·F_{px,des} (kip, ' + E + ')'] : []), 'k_{D}'],
+      dt.map(r => [r.level || '(unnamed)', fmt.kip(r.wpx), fmt.kip(r.fpxCalc), fmt.kip(r.fpxMin), fmt.kip(r.fpxMax), fmt.kip(r.fpxDesign),
+        ...(o.increase25 ? [fmt.kip(r.fpxDesignInc)] : []), fmt.coef(r.kD)])) });
+    const cHead = o.woodWallException ? ['Level', inc + 'ρ·F_{px,des} (kip, ' + E + ')']
+      : ['Level', '(1) Ω_{0}·F_{x} (kip, ' + E + ')', '(2) Ω_{0}·F_{px,des} (kip, ' + E + ')', '(3) ' + inc + 'ρ·F_{px,min} (kip, ' + E + ')'];
+    sections.push({ title: 'Collector design forces — §12.10.2.1',
+      table: roomy([...cHead, 'F_{c} (kip, ' + E + ')', 'F_{c} / F_{px,des}', 'k_{C}'], ct.map(r => collRow(r, o, fmt.kip, fmt.coef, true))) });
 
-        { desc: 'Diaphragm Design Forces (§12.10.1.1)',
-          parts: [] },
-        { ref: 'Eq. 12.10-1',
-          parts: [
-            { t: 'F' }, { t: 'px', sub: true }, { t: ' = (' }, { t: 'S', greek: true }, { t: 'F' }, { t: 'i', sub: true },
-            { t: ' / ' }, { t: 'S', greek: true }, { t: 'w' }, { t: 'i', sub: true },
-            { t: ') · w' }, { t: 'px', sub: true },
-          ] },
-        { ref: 'Eq. 12.10-2',
-          parts: [
-            { t: 'F' }, { t: 'px,max', sub: true }, { t: ' = 0.4 · S' }, { t: 'DS', sub: true },
-            { t: ' · I' }, { t: 'e', sub: true }, { t: ' · w' }, { t: 'px', sub: true },
-          ] },
-        { ref: 'Eq. 12.10-3',
-          parts: [
-            { t: 'F' }, { t: 'px,min', sub: true }, { t: ' = 0.2 · S' }, { t: 'DS', sub: true },
-            { t: ' · I' }, { t: 'e', sub: true }, { t: ' · w' }, { t: 'px', sub: true },
-          ] },
-
-        { desc: 'Collector Design Forces (§12.10.2.1)',
-          parts: [] },
-        { ref: '§12.10.2.1 (1)',
-          parts: [
-            { t: 'F' }, { t: 'c,1', sub: true }, { t: ' = ' }, { t: 'W', greek: true }, { t: '0', sub: true },
-            { t: ' · F' }, { t: 'x', sub: true },
-          ] },
-        { ref: '§12.10.2.1 (2)',
-          parts: [
-            { t: 'F' }, { t: 'c,2', sub: true }, { t: ' = ' }, { t: 'W', greek: true }, { t: '0', sub: true },
-            { t: ' · F' }, { t: 'px,des', sub: true },
-          ] },
-        { ref: '§12.10.2.1 (3)',
-          parts: [
-            { t: 'F' }, { t: 'c,3', sub: true }, { t: ' = 1.25 · ' }, { t: 'r', greek: true }, { t: ' · F' }, { t: 'px,min', sub: true },
-            { t: '  (1.25 only with the §12.3.3.5 increase)' },
-          ] },
-        { ref: 'Governing',
-          parts: [
-            { t: 'F' }, { t: 'c', sub: true }, { t: ' = max(F' }, { t: 'c,1', sub: true },
-            { t: ', F' }, { t: 'c,2', sub: true }, { t: ', F' }, { t: 'c,3', sub: true }, { t: ')' },
-          ] },
-        { ref: '§12.10.2.1 Exc.',
-          parts: [
-            { t: 'Wood light-frame shear walls: F' }, { t: 'c', sub: true }, { t: ' = 1.25 · ' }, { t: 'r', greek: true },
-            { t: ' · F' }, { t: 'px,des', sub: true }, { t: '  (no ' }, { t: 'W', greek: true }, { t: '0', sub: true }, { t: ')' },
-          ] },
-        { ref: 'Light-frame',
-          parts: [
-            { t: 'W', greek: true }, { t: '0', sub: true }, { t: ' reduced by 0.5, not less than 2.0 (flexible diaphragm)' },
-          ] },
-      ],
-    });
+    const notes = [
+      'References: C_{vx} Eq. 12.8-13, F_{x} Eq. 12.8-12, V_{x} Eq. 12.8-14; F_{px} Eq. 12.10-1, F_{px,min} Eq. 12.10-3, F_{px,max} Eq. 12.10-2, F_{px,des} §12.10.1.1' + (o.increase25 ? ', 1.25·F_{px,des} §12.3.3.5' : '') + (o.woodWallException ? '; F_{c} §12.10.2.1 Exception.' : '; collector items (1)–(3) and F_{c} §12.10.2.1.'),
+      'Forces are strength level (1.0E)' + (o.woodWallException ? '' : '; the Ω_{0} items are the overstrength seismic load effect (§12.4.3)') + '. w_{x}·h_{x}^{k} in kip·ft^{k}.',
+      ...(o.woodWallException ? [] : ['Governing collector item: bold with "(governs)"; F_{c} repeats it.']),
+      'k_{D} = ' + inc + 'F_{px,des} / F_{x} and k_{C} = F_{c} / F_{x} are the ratios used by Diaphragm Analysis.',
+      ...String(inputs.notes || '').split('\n').map(x => x.trim()).filter(Boolean),
+    ];
+    sections.push({ title: 'Notes', text: notes.map((n, k) => (k + 1) + '. ' + n).join('\n') });
 
     return sections;
   },
@@ -514,10 +489,11 @@ function COLL_COLS(o) {
 function diaphRow(r, o, n2, n3) {
   return [r.level, n2(r.wpx), n2(r.fpxCalc), n2(r.fpxMin), n2(r.fpxMax), n2(r.fpxDesign), ...(o.increase25 ? [n2(r.fpxDesignInc)] : []), n3(r.kD)];
 }
-function collRow(r, o, n2, n3) {
-  const g = k => (r.governs === k ? ' ◄' : '');
+// pdf: the governing item is bold + "(governs)" (guide §5; pdf.js cannot draw ◄); the screen keeps the ◄ mark
+function collRow(r, o, n2, n3, pdf) {
+  const g = (k, v) => (r.governs !== k ? v : pdf ? governs(v) : v + ' ◄');
   if (o.woodWallException) return [r.level, n2(r.exceptionForce), n2(r.designForce), n3(r.fcOverFpx), n3(r.kC)];
-  return [r.level, n2(r.omega0Fx) + g('1'), n2(r.omega0Fpx) + g('2'), n2(r.minForce) + g('3'), n2(r.designForce), n3(r.fcOverFpx), n3(r.kC)];
+  return [r.level, g('1', n2(r.omega0Fx)), g('2', n2(r.omega0Fpx)), g('3', n2(r.minForce)), n2(r.designForce), n3(r.fcOverFpx), n3(r.kC)];
 }
 function OMEGA_NOTE(o) {
   return 'Ω_{0} = ' + (o.omega0 ?? '') + (o.omega0Reduced ? ' (reduced by 0.5 for a flexible diaphragm in the linked Seismic Base Shear) for collector items (1) and (2)'

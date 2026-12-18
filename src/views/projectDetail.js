@@ -3,7 +3,7 @@ import { updateProjectStatus, deleteProject, archiveItem, restoreItem, listItems
 import { buildProjectExport, exportFileName, downloadJson } from '../projectExport.js';
 import { moveItem } from '../itemOrder.js';
 import { DESIGN_ITEM_MODULES, getModule } from '../modules/registry.js';
-import { exportItemPdf, exportProjectPdf } from '../pdf.js';
+import { exportItemPdf, exportProjectPdf, brandPref } from '../pdf.js';
 import { linkChanges, linkProblems, currentOutputs, withResultsCache } from '../results.js';
 import { daProblemRows } from '../modules/shearWallDaStatus.js';
 
@@ -141,7 +141,7 @@ export async function renderProjectDetail(container, state, handlers) {
         ),
         el('div', { className: 'item-actions' },
           el('button', { className: 'btn btn-ghost btn-sm', title: 'Export PDF', 'aria-label': 'Export calculation as PDF', async onClick() {
-            try { await exportItemPdf(p, item, mod, { items }); } catch (error) { console.error('Failed to export PDF:', error); showToast('PDF export failed.', 'error'); }
+            try { await exportItemPdf(p, item, mod, { items, brand: brandPref.get() }); } catch (error) { console.error('Failed to export PDF:', error); showToast('PDF export failed.', 'error'); }
           } }, 'PDF'),
           el('button', { className: 'btn btn-ghost btn-sm', title: 'Duplicate (copy in this project, same links)', 'aria-label': 'Duplicate calculation',
             async onClick(e) {
@@ -308,9 +308,10 @@ export function showPrintProjectModal(p, activeItems, items) {
     const chosen = activeItems.filter(it => ticks.get(it.id)).map(it => ({ item: it, mod: getModule(it.type) })).filter(e => e.mod);
     if (!chosen.length) return;
     printBtn.disabled = true; printBtn.textContent = 'Printing…';
-    try { await exportProjectPdf(p, chosen, { items }); close(); }
+    try { await exportProjectPdf(p, chosen, { items, brand: brandBox.checked }); close(); }
     catch (error) { console.error('Project print failed:', error); showToast('The project PDF could not be made.', 'error'); printBtn.disabled = false; printBtn.textContent = 'Print'; }
   } }, 'Print');
+  const brandBox = el('input', { type: 'checkbox', checked: brandPref.get(), 'data-pdfbrand': '1', onChange(e) { brandPref.set(e.target.checked); } });
   const refreshCount = () => { const n = [...ticks.values()].filter(Boolean).length; count.textContent = n + ' of ' + activeItems.length + ' ticked'; printBtn.disabled = !n; };
   const boxes = [];
   activeItems.forEach((it, i) => {
@@ -332,7 +333,8 @@ export function showPrintProjectModal(p, activeItems, items) {
     el('div', { style: { display: 'flex', gap: '0.5rem', alignItems: 'center', padding: '0 1rem 1rem' } },
       el('button', { className: 'btn btn-ghost btn-sm', type: 'button', onClick() { setAll(true); } }, 'All'),
       el('button', { className: 'btn btn-ghost btn-sm', type: 'button', onClick() { setAll(false); } }, 'None'),
-      count, el('span', { style: { marginLeft: 'auto' } }), printBtn),
+      count, el('span', { style: { marginLeft: 'auto' } }),
+      el('label', { style: { fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' } }, brandBox, 'Spacial brand'), printBtn),
   ));
   document.body.appendChild(backdrop);
   document.addEventListener('keydown', onEscape);

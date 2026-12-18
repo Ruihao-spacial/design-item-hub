@@ -5,19 +5,19 @@
    "results": "c47aeb721baa7af6",
    "form": "1659170566809e04",
    "resultsPage": "4aced84b9df2ec8f",
-   "pdf": "599f5416ba547512",
+   "pdf": "c1518caec1c56fd7",
    "line Line A · elevation": "28c3469c00fe18b6",
    "line Line A · elevation + results": "3a9ebea6cf6cfa27",
-   "line Line A · PDF forces": "2fcf97c99fa70e0d",
-   "line Line A · PDF hardware": "fca0744f1d154f82",
+   "line Line A · PDF forces": "5f8ff71fd7e25d45",
+   "line Line A · PDF hardware": "810b950938867fbe",
    "line Line B · elevation": "2bc80aba97691ca6",
    "line Line B · elevation + results": "c677f0ab1428698c",
-   "line Line B · PDF forces": "65490ca9e85a1bbc",
-   "line Line B · PDF hardware": "006dce973303779e",
+   "line Line B · PDF forces": "02344953da8f8618",
+   "line Line B · PDF hardware": "4ed023640cfad507",
    "line Line C · elevation": "e5c96ea914e968a1",
    "line Line C · elevation + results": "e4671008fee1ec5e",
-   "line Line C · PDF forces": "9616a3a296227668",
-   "line Line C · PDF hardware": "833b20b7faae6bfd"
+   "line Line C · PDF forces": "d3ab6c867a059b3f",
+   "line Line C · PDF hardware": "b5f41b1c3b330fb9"
   }
  },
  "fixtures/tc1-two-story.json": {
@@ -26,15 +26,15 @@
    "results": "3d08b291ef6c7b4a",
    "form": "13859b783648e4bb",
    "resultsPage": "574df8e024ee7854",
-   "pdf": "5b33260ed5aed475",
+   "pdf": "27c89d5d93a1ae08",
    "line Line A · elevation": "a5c36af5d9e05eac",
    "line Line A · elevation + results": "5741cfe949f69058",
-   "line Line A · PDF forces": "074300389362b237",
-   "line Line A · PDF hardware": "57863d8b60f315b9",
+   "line Line A · PDF forces": "9d71990680505b4e",
+   "line Line A · PDF hardware": "20fc805a3c43fb0b",
    "line Line 1 · elevation": "1184f4829b31ac54",
    "line Line 1 · elevation + results": "541e2d30feabb1bd",
-   "line Line 1 · PDF forces": "8e4512276cea2faa",
-   "line Line 1 · PDF hardware": "cdd091bd4b72e3e5"
+   "line Line 1 · PDF forces": "d2a5c6d796541f6c",
+   "line Line 1 · PDF hardware": "7b92c2f7aa1ba5fe"
   }
  },
  "legacy/schema10-zero-share.json": {
@@ -43,11 +43,11 @@
    "results": "a93bb796b0ffce11",
    "form": "451233718f8b1893",
    "resultsPage": "b98cfa06fc2b8bad",
-   "pdf": "51f83d2174b03625",
+   "pdf": "42ecf3c233f025b6",
    "line Line A · elevation": "4f606010efc7e8a3",
    "line Line A · elevation + results": "c53e0753ba6c017e",
-   "line Line A · PDF forces": "a9bd96f5059e26d0",
-   "line Line A · PDF hardware": "7a727117f03ed903"
+   "line Line A · PDF forces": "4d19deb92c1de6bb",
+   "line Line A · PDF hardware": "8174e4797c0f5814"
   }
  },
  "legacy/schema11-wind.json": {
@@ -56,15 +56,15 @@
    "results": "cada9e7b16aeba75",
    "form": "d60b40498ad623d8",
    "resultsPage": "b2d8283d0d9acc2f",
-   "pdf": "e01295a1e31b3bae",
+   "pdf": "45a4473a8878ae4b",
    "line Line A · elevation": "542426ce9566987b",
    "line Line A · elevation + results": "12ff532f0a9c93ac",
-   "line Line A · PDF forces": "dee35312384ddac0",
-   "line Line A · PDF hardware": "3384b9cf04bf8010",
+   "line Line A · PDF forces": "0e8922b962b72024",
+   "line Line A · PDF hardware": "794b7125caa64939",
    "line Line B · elevation": "967863b04c6477d2",
    "line Line B · elevation + results": "9c396843ffef44e5",
-   "line Line B · PDF forces": "aabb64ee9a34425e",
-   "line Line B · PDF hardware": "3516063fd66df9e6"
+   "line Line B · PDF forces": "821126643617fdc6",
+   "line Line B · PDF hardware": "2a61d04321898350"
   }
  },
  "legacy/schema12-tc1.json": {
@@ -73,15 +73,15 @@
    "results": "3d08b291ef6c7b4a",
    "form": "13859b783648e4bb",
    "resultsPage": "574df8e024ee7854",
-   "pdf": "5b33260ed5aed475",
+   "pdf": "27c89d5d93a1ae08",
    "line Line A · elevation": "a5c36af5d9e05eac",
    "line Line A · elevation + results": "5741cfe949f69058",
-   "line Line A · PDF forces": "074300389362b237",
-   "line Line A · PDF hardware": "57863d8b60f315b9",
+   "line Line A · PDF forces": "9d71990680505b4e",
+   "line Line A · PDF hardware": "20fc805a3c43fb0b",
    "line Line 1 · elevation": "1184f4829b31ac54",
    "line Line 1 · elevation + results": "541e2d30feabb1bd",
-   "line Line 1 · PDF forces": "8e4512276cea2faa",
-   "line Line 1 · PDF hardware": "cdd091bd4b72e3e5"
+   "line Line 1 · PDF forces": "d2a5c6d796541f6c",
+   "line Line 1 · PDF hardware": "7b92c2f7aa1ba5fe"
   }
  },
  "legacy/schema2-phase1.json": {
@@ -90,15 +90,15 @@
    "results": "2173391b3361dbe0",
    "form": "8b9b12d5d8f547b0",
    "resultsPage": "b7dc39e2e711c20a",
-   "pdf": "42eea38cef310c6c",
+   "pdf": "2c6998045a642383",
    "line Line 1 · elevation": "5ade2afa9facf94e",
    "line Line 1 · elevation + results": "fdaf4efe3d1fa2f5",
-   "line Line 1 · PDF forces": "e8b609a17a71f409",
-   "line Line 1 · PDF hardware": "9b227506e5ae39e0",
+   "line Line 1 · PDF forces": "b5cf482b959281c4",
+   "line Line 1 · PDF hardware": "88f34cc080450e40",
    "line Line A · elevation": "85a4bfc44dd4acc0",
    "line Line A · elevation + results": "9b383a9b7029e2e8",
    "line Line A · PDF forces": "b52455d6ea431008",
-   "line Line A · PDF hardware": "eedea4928a70e0bb"
+   "line Line A · PDF hardware": "063b3d5d59286fbc"
   }
  },
  "legacy/schema3-phase2.json": {
@@ -107,31 +107,31 @@
    "results": "5f1b4b12ac2b775b",
    "form": "3364e68b8e58a77c",
    "resultsPage": "3dbcfa6f87dea7fd",
-   "pdf": "d6bb9b56788808d1",
+   "pdf": "57110d0dc2c6e6df",
    "line Line 1 · elevation": "db361d1810d5d14c",
    "line Line 1 · elevation + results": "46a52a3b9be96f06",
-   "line Line 1 · PDF forces": "c4b49c203559dd73",
-   "line Line 1 · PDF hardware": "4f597464f72d60ca",
+   "line Line 1 · PDF forces": "56c7f4eb7d1e17ea",
+   "line Line 1 · PDF hardware": "62e626b3d55fb9da",
    "line Line 2 · elevation": "869be401fb1adce6",
    "line Line 2 · elevation + results": "8dc73be345f5f003",
    "line Line 2 · PDF forces": "a5db590780457ea9",
-   "line Line 2 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 2 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 3 · elevation": "869be401fb1adce6",
    "line Line 3 · elevation + results": "8dc73be345f5f003",
    "line Line 3 · PDF forces": "a5db590780457ea9",
-   "line Line 3 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 3 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 4 · elevation": "869be401fb1adce6",
    "line Line 4 · elevation + results": "8dc73be345f5f003",
    "line Line 4 · PDF forces": "a5db590780457ea9",
-   "line Line 4 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 4 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line A · elevation": "869be401fb1adce6",
    "line Line A · elevation + results": "8dc73be345f5f003",
    "line Line A · PDF forces": "a5db590780457ea9",
-   "line Line A · PDF hardware": "204e9dc107cf7b5b",
+   "line Line A · PDF hardware": "5d3fe9efc4172c4e",
    "line Line B · elevation": "869be401fb1adce6",
    "line Line B · elevation + results": "8dc73be345f5f003",
    "line Line B · PDF forces": "a5db590780457ea9",
-   "line Line B · PDF hardware": "204e9dc107cf7b5b"
+   "line Line B · PDF hardware": "5d3fe9efc4172c4e"
   }
  },
  "legacy/schema4-bm-nan.json": {
@@ -140,31 +140,31 @@
    "results": "aafa9d8f3cec675e",
    "form": "3364e68b8e58a77c",
    "resultsPage": "df5a30ba8dee6f1f",
-   "pdf": "45475bc484ef7a15",
+   "pdf": "e305646a578b4374",
    "line Line 1 · elevation": "db361d1810d5d14c",
    "line Line 1 · elevation + results": "46a52a3b9be96f06",
-   "line Line 1 · PDF forces": "c4b49c203559dd73",
-   "line Line 1 · PDF hardware": "4f597464f72d60ca",
+   "line Line 1 · PDF forces": "56c7f4eb7d1e17ea",
+   "line Line 1 · PDF hardware": "62e626b3d55fb9da",
    "line Line 2 · elevation": "f8500999aaa609d8",
    "line Line 2 · elevation + results": "e446b8b54c0b64f1",
-   "line Line 2 · PDF forces": "6cd3863573952565",
-   "line Line 2 · PDF hardware": "1cc853a8d485dbf7",
+   "line Line 2 · PDF forces": "e7f31c8c91847a25",
+   "line Line 2 · PDF hardware": "94ee738d15ee9c92",
    "line Line 3 · elevation": "869be401fb1adce6",
    "line Line 3 · elevation + results": "8dc73be345f5f003",
    "line Line 3 · PDF forces": "a5db590780457ea9",
-   "line Line 3 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 3 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 4 · elevation": "869be401fb1adce6",
    "line Line 4 · elevation + results": "8dc73be345f5f003",
    "line Line 4 · PDF forces": "a5db590780457ea9",
-   "line Line 4 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 4 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line A · elevation": "869be401fb1adce6",
    "line Line A · elevation + results": "8dc73be345f5f003",
    "line Line A · PDF forces": "a5db590780457ea9",
-   "line Line A · PDF hardware": "204e9dc107cf7b5b",
+   "line Line A · PDF hardware": "5d3fe9efc4172c4e",
    "line Line B · elevation": "869be401fb1adce6",
    "line Line B · elevation + results": "8dc73be345f5f003",
    "line Line B · PDF forces": "a5db590780457ea9",
-   "line Line B · PDF hardware": "204e9dc107cf7b5b"
+   "line Line B · PDF hardware": "5d3fe9efc4172c4e"
   }
  },
  "legacy/schema5-round2.json": {
@@ -173,31 +173,31 @@
    "results": "8b0f223eaad70a00",
    "form": "3364e68b8e58a77c",
    "resultsPage": "a66a02ec14b9d674",
-   "pdf": "ba074cb1024aedff",
+   "pdf": "c99edd390f68e62a",
    "line Line 1 · elevation": "db361d1810d5d14c",
    "line Line 1 · elevation + results": "46a52a3b9be96f06",
-   "line Line 1 · PDF forces": "c4b49c203559dd73",
-   "line Line 1 · PDF hardware": "4f597464f72d60ca",
+   "line Line 1 · PDF forces": "56c7f4eb7d1e17ea",
+   "line Line 1 · PDF hardware": "62e626b3d55fb9da",
    "line Line 2 · elevation": "f0c0d16b00d46e0e",
    "line Line 2 · elevation + results": "b3a21d5dca309364",
-   "line Line 2 · PDF forces": "e36f9a6907600bf2",
-   "line Line 2 · PDF hardware": "acc7b161368bbb5d",
+   "line Line 2 · PDF forces": "371441e9a71067c8",
+   "line Line 2 · PDF hardware": "5a688a48915a4efa",
    "line Line 3 · elevation": "869be401fb1adce6",
    "line Line 3 · elevation + results": "8dc73be345f5f003",
    "line Line 3 · PDF forces": "a5db590780457ea9",
-   "line Line 3 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 3 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 4 · elevation": "869be401fb1adce6",
    "line Line 4 · elevation + results": "8dc73be345f5f003",
    "line Line 4 · PDF forces": "a5db590780457ea9",
-   "line Line 4 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 4 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line A · elevation": "869be401fb1adce6",
    "line Line A · elevation + results": "8dc73be345f5f003",
    "line Line A · PDF forces": "a5db590780457ea9",
-   "line Line A · PDF hardware": "204e9dc107cf7b5b",
+   "line Line A · PDF hardware": "5d3fe9efc4172c4e",
    "line Line B · elevation": "869be401fb1adce6",
    "line Line B · elevation + results": "8dc73be345f5f003",
    "line Line B · PDF forces": "a5db590780457ea9",
-   "line Line B · PDF hardware": "204e9dc107cf7b5b"
+   "line Line B · PDF hardware": "5d3fe9efc4172c4e"
   }
  },
  "legacy/schema6-phase4r1.json": {
@@ -206,31 +206,31 @@
    "results": "043385af4a2e2d1d",
    "form": "3364e68b8e58a77c",
    "resultsPage": "cde75e7eb4a06a4f",
-   "pdf": "6c1a6dce9e3ba370",
+   "pdf": "ae5e9e6991186eb8",
    "line Line 1 · elevation": "db361d1810d5d14c",
    "line Line 1 · elevation + results": "46a52a3b9be96f06",
-   "line Line 1 · PDF forces": "c4b49c203559dd73",
-   "line Line 1 · PDF hardware": "4f597464f72d60ca",
+   "line Line 1 · PDF forces": "56c7f4eb7d1e17ea",
+   "line Line 1 · PDF hardware": "62e626b3d55fb9da",
    "line Line 2 · elevation": "db45bc3be1c7892d",
    "line Line 2 · elevation + results": "78187dc4653735a5",
-   "line Line 2 · PDF forces": "1f49b353fd944721",
-   "line Line 2 · PDF hardware": "de752d40b5c4bb2d",
+   "line Line 2 · PDF forces": "a433819435dc414b",
+   "line Line 2 · PDF hardware": "2a9a8bead50d3d8d",
    "line Line 3 · elevation": "869be401fb1adce6",
    "line Line 3 · elevation + results": "8dc73be345f5f003",
    "line Line 3 · PDF forces": "a5db590780457ea9",
-   "line Line 3 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 3 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 4 · elevation": "869be401fb1adce6",
    "line Line 4 · elevation + results": "8dc73be345f5f003",
    "line Line 4 · PDF forces": "a5db590780457ea9",
-   "line Line 4 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 4 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line A · elevation": "869be401fb1adce6",
    "line Line A · elevation + results": "8dc73be345f5f003",
    "line Line A · PDF forces": "a5db590780457ea9",
-   "line Line A · PDF hardware": "204e9dc107cf7b5b",
+   "line Line A · PDF hardware": "5d3fe9efc4172c4e",
    "line Line B · elevation": "869be401fb1adce6",
    "line Line B · elevation + results": "8dc73be345f5f003",
    "line Line B · PDF forces": "a5db590780457ea9",
-   "line Line B · PDF hardware": "204e9dc107cf7b5b"
+   "line Line B · PDF hardware": "5d3fe9efc4172c4e"
   }
  },
  "legacy/schema7-round2.json": {
@@ -239,31 +239,31 @@
    "results": "181910497379fb44",
    "form": "8fb3b3614df9348b",
    "resultsPage": "00485f873a0d3a9e",
-   "pdf": "c2983b6af913b9c3",
+   "pdf": "98a78091d5e714b4",
    "line Line 1 · elevation": "581264d1058fce5e",
    "line Line 1 · elevation + results": "3fbd06cd967af76c",
-   "line Line 1 · PDF forces": "190e71210e5f095e",
-   "line Line 1 · PDF hardware": "c60eab46f92fba3f",
+   "line Line 1 · PDF forces": "2bbf003f73542acf",
+   "line Line 1 · PDF hardware": "9affb3d90cf07923",
    "line Line 2 · elevation": "db45bc3be1c7892d",
    "line Line 2 · elevation + results": "0ed1ffeea68c8c51",
-   "line Line 2 · PDF forces": "1f49b353fd944721",
-   "line Line 2 · PDF hardware": "a2d7631177333a43",
+   "line Line 2 · PDF forces": "a433819435dc414b",
+   "line Line 2 · PDF hardware": "2ebd6569eac3ebb4",
    "line Line 3 · elevation": "869be401fb1adce6",
    "line Line 3 · elevation + results": "8dc73be345f5f003",
    "line Line 3 · PDF forces": "a5db590780457ea9",
-   "line Line 3 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 3 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line 4 · elevation": "869be401fb1adce6",
    "line Line 4 · elevation + results": "8dc73be345f5f003",
    "line Line 4 · PDF forces": "a5db590780457ea9",
-   "line Line 4 · PDF hardware": "204e9dc107cf7b5b",
+   "line Line 4 · PDF hardware": "5d3fe9efc4172c4e",
    "line Line A · elevation": "869be401fb1adce6",
    "line Line A · elevation + results": "8dc73be345f5f003",
    "line Line A · PDF forces": "a5db590780457ea9",
-   "line Line A · PDF hardware": "204e9dc107cf7b5b",
+   "line Line A · PDF hardware": "5d3fe9efc4172c4e",
    "line Line B · elevation": "869be401fb1adce6",
    "line Line B · elevation + results": "8dc73be345f5f003",
    "line Line B · PDF forces": "a5db590780457ea9",
-   "line Line B · PDF hardware": "204e9dc107cf7b5b"
+   "line Line B · PDF hardware": "5d3fe9efc4172c4e"
   }
  },
  "legacy/schema8-verification.json": {
@@ -272,15 +272,15 @@
    "results": "524be957bb95c72f",
    "form": "02072d3f1988d09c",
    "resultsPage": "e0207456ee0759ec",
-   "pdf": "ae72e80e39175004",
+   "pdf": "5ec007499a84f425",
    "line Line A · elevation": "d6a965128b6bbf1a",
    "line Line A · elevation + results": "a166cd99a332f69f",
-   "line Line A · PDF forces": "84696a11abb4d400",
-   "line Line A · PDF hardware": "e25ff3be13f1d82a",
+   "line Line A · PDF forces": "63c7b2b392f82781",
+   "line Line A · PDF hardware": "53b8419d947b5553",
    "line Line 1 · elevation": "837dec0ab47996fd",
    "line Line 1 · elevation + results": "9fa613b1ec51aa5b",
-   "line Line 1 · PDF forces": "16a07473c6fa4ede",
-   "line Line 1 · PDF hardware": "4464243b5ae530a3"
+   "line Line 1 · PDF forces": "303548a80d98b47c",
+   "line Line 1 · PDF hardware": "bf6cb93eee6f0004"
   }
  },
  "legacy/schema9-segmented-window.json": {
@@ -289,11 +289,11 @@
    "results": "6157b614ba0269a9",
    "form": "3f94ef4f64be9d5c",
    "resultsPage": "4e623b522bf46d5c",
-   "pdf": "782062833acd4129",
+   "pdf": "1a8c50337c0bbd84",
    "line Line A · elevation": "f43f71037093a405",
    "line Line A · elevation + results": "1c27754190b793c6",
-   "line Line A · PDF forces": "df91ccbc821f9e59",
-   "line Line A · PDF hardware": "267b73258cc2019e"
+   "line Line A · PDF forces": "c495ec2ae393affb",
+   "line Line A · PDF hardware": "6460c74baea5ae33"
   }
  },
  "cases/V01-one-wall.json": {
@@ -302,11 +302,11 @@
    "results": "7d95c49c93c7c8ea",
    "form": "1576fbe4e7cd79ee",
    "resultsPage": "0f12d5f3f1af0cbf",
-   "pdf": "422f4dd1778fbaf7",
+   "pdf": "23bb003019758f03",
    "line Line A · elevation": "50e2280b8ba54f42",
    "line Line A · elevation + results": "048b55f5f4946327",
-   "line Line A · PDF forces": "efccd4be67c67f05",
-   "line Line A · PDF hardware": "86fe3e2fdd38a63d"
+   "line Line A · PDF forces": "9c001ebf6ba0b56a",
+   "line Line A · PDF hardware": "3bee1e3337566af6"
   }
  },
  "cases/V02-two-unequal-walls.json": {
@@ -315,11 +315,11 @@
    "results": "6720a14c7148b2d7",
    "form": "283f90e73b80201f",
    "resultsPage": "fa0e2aeaa63d1484",
-   "pdf": "60680deca090167f",
+   "pdf": "dffa1503b42fe490",
    "line Line A · elevation": "07f443b02da7fb91",
    "line Line A · elevation + results": "c6271289b435b0ab",
-   "line Line A · PDF forces": "c4c0a0ffda96da6d",
-   "line Line A · PDF hardware": "484f7f2b3b4f2707"
+   "line Line A · PDF forces": "9700adac75fb0f9f",
+   "line Line A · PDF hardware": "1d6f9c830d635501"
   }
  },
  "cases/V03-gravity-statics.json": {
@@ -328,11 +328,11 @@
    "results": "550774c2fbbc3848",
    "form": "6192ea5108f2ebc5",
    "resultsPage": "282846d62ef78fdb",
-   "pdf": "8ae7eb0d2a55628a",
+   "pdf": "4725caac811da9e8",
    "line Line A · elevation": "e5faa30eb6f051b5",
    "line Line A · elevation + results": "2cf8418ba81554d6",
-   "line Line A · PDF forces": "89ec940474be54f9",
-   "line Line A · PDF hardware": "483dbc3ed2032391"
+   "line Line A · PDF forces": "7e859d6fbd7b916b",
+   "line Line A · PDF hardware": "994aee1a567b5786"
   }
  },
  "cases/V04-aspect-ratio.json": {
@@ -341,11 +341,11 @@
    "results": "f1cfa9a8fba39fe8",
    "form": "1aafef2cf04bee66",
    "resultsPage": "c64bd16277150aaa",
-   "pdf": "abbf3e7565e51285",
+   "pdf": "05b4f08dbdb32ec1",
    "line Line A · elevation": "3a90077aba8e88ab",
    "line Line A · elevation + results": "07fb7b4f92248e30",
-   "line Line A · PDF forces": "62f673a9c588675e",
-   "line Line A · PDF hardware": "989f0bc9b60c1519"
+   "line Line A · PDF forces": "ba09e0165dda455c",
+   "line Line A · PDF hardware": "bccc66b83f0df6fa"
   }
  },
  "cases/V08-two-story-aligned-stack.json": {
@@ -354,11 +354,11 @@
    "results": "dd0147050c627159",
    "form": "0064652f9df572cd",
    "resultsPage": "aa5bd6921e4ffb68",
-   "pdf": "4028bc11dc059888",
+   "pdf": "2671e2631bdac8ca",
    "line Line A · elevation": "e247d169b3ed70b9",
    "line Line A · elevation + results": "505cf35b0b744f4c",
-   "line Line A · PDF forces": "f043258c8998c1f2",
-   "line Line A · PDF hardware": "65b3e8138cacb64e"
+   "line Line A · PDF forces": "048c4563d13c2a4d",
+   "line Line A · PDF hardware": "22be301c406f6c05"
   }
  },
  "cases/V09-offset-stack-post.json": {
@@ -367,15 +367,15 @@
    "results": "40fe0d38c1247d1f",
    "form": "08bbe6a19f984f88",
    "resultsPage": "13c12c1b8e35423f",
-   "pdf": "a6ffa23e26291586",
+   "pdf": "f83f48bcb332e098",
    "line Line A · elevation": "90436e77c1e1e87c",
    "line Line A · elevation + results": "7366f65cf6d062cc",
-   "line Line A · PDF forces": "22de0b303d8f3ee1",
-   "line Line A · PDF hardware": "3a25130f870dbc88",
+   "line Line A · PDF forces": "1e70c70f62ca6716",
+   "line Line A · PDF hardware": "c1c069ea1e92e48e",
    "line Line B · elevation": "5d3b985ca9a4db07",
    "line Line B · elevation + results": "a487953e1986d690",
-   "line Line B · PDF forces": "b28e4af0f226f601",
-   "line Line B · PDF hardware": "996537a7e916ace6"
+   "line Line B · PDF forces": "7010df8a771e823f",
+   "line Line B · PDF hardware": "7bc340c427b81151"
   }
  },
  "cases/V10-transfer-beam.json": {
@@ -384,11 +384,11 @@
    "results": "0634fdb4362de65e",
    "form": "577156ea5e85ca97",
    "resultsPage": "0c3b3deb8959f0b0",
-   "pdf": "24f69fde4aadc8ad",
+   "pdf": "87a28912b508642c",
    "line Line A · elevation": "d07daf4a60fb10b2",
    "line Line A · elevation + results": "df796cca030155ca",
-   "line Line A · PDF forces": "8067f0493558be5d",
-   "line Line A · PDF hardware": "9691a12b1d7977e2"
+   "line Line A · PDF forces": "8cd731d9220c4d7e",
+   "line Line A · PDF hardware": "bdcbf0e4875d1bd6"
   }
  },
  "cases/V11-beam-point-support.json": {
@@ -397,11 +397,11 @@
    "results": "34aaeadeb89334b5",
    "form": "577156ea5e85ca97",
    "resultsPage": "0c3b3deb8959f0b0",
-   "pdf": "20b26fc4c0e7dd25",
+   "pdf": "fb7994762769d313",
    "line Line A · elevation": "c604ecb58656935a",
    "line Line A · elevation + results": "e5782a8f1a75e9c9",
-   "line Line A · PDF forces": "d989598bb9602cd1",
-   "line Line A · PDF hardware": "492a4d44103057ce"
+   "line Line A · PDF forces": "0e1c911a6aff907d",
+   "line Line A · PDF hardware": "0712b42674ffedd5"
   }
  },
  "cases/V12-unsupported-gravity.json": {
@@ -410,11 +410,11 @@
    "results": "483978657cc876c0",
    "form": "6192ea5108f2ebc5",
    "resultsPage": "5a51d948f522be02",
-   "pdf": "f2ece02dfbab8fbb",
+   "pdf": "1d1cbc853d6a6906",
    "line Line A · elevation": "0e08c46ba92ad528",
    "line Line A · elevation + results": "9d6bd17dfca81491",
-   "line Line A · PDF forces": "ccbcc58a664650b9",
-   "line Line A · PDF hardware": "34db020b8734c30e"
+   "line Line A · PDF forces": "57ef7953b10fe705",
+   "line Line A · PDF hardware": "9ab3edc5db921d1e"
   }
  },
  "cases/V13-window-two-solid-walls.json": {
@@ -423,11 +423,11 @@
    "results": "7d21c0261066932f",
    "form": "0bfa4cec9a73d34c",
    "resultsPage": "28dc19b660419fb2",
-   "pdf": "8910436e5042efa6",
+   "pdf": "b7bf363f02e4e90f",
    "line Line A · elevation": "9acf53d7744b8d2f",
    "line Line A · elevation + results": "0fec5f32d490cbed",
-   "line Line A · PDF forces": "11af47b9f3b2605c",
-   "line Line A · PDF hardware": "22f5ea0a0e68e52c"
+   "line Line A · PDF forces": "40870b033e866e20",
+   "line Line A · PDF hardware": "2ae70f2b04e8cdc7"
   }
  },
  "cases/V14-ftao-apa-t555.json": {
@@ -436,11 +436,11 @@
    "results": "4df6d980c061b0ee",
    "form": "3ff4bb8bb45e0234",
    "resultsPage": "5d4ffa70ed637010",
-   "pdf": "22c9b5070952b1bc",
+   "pdf": "956195e7d1e3df8a",
    "line Line A · elevation": "ce2dff113ca32a8f",
    "line Line A · elevation + results": "05322cb5f40085d3",
-   "line Line A · PDF forces": "bf820855102ce68f",
-   "line Line A · PDF hardware": "f869f7215bdfa77c"
+   "line Line A · PDF forces": "04d18506afdd7ae4",
+   "line Line A · PDF hardware": "304584caca1949b0"
   }
  },
  "cases/V15-deflection-drift.json": {
@@ -449,11 +449,11 @@
    "results": "2cff3e91834af5b7",
    "form": "c8a53987358fe0d3",
    "resultsPage": "6d4f9ac8e037d225",
-   "pdf": "6db38ebcb35777b7",
+   "pdf": "06b09a65eb8cd05a",
    "line Line A · elevation": "703c41b5bdfb0781",
    "line Line A · elevation + results": "4f7fded89fc76734",
-   "line Line A · PDF forces": "032802a7b62ead0a",
-   "line Line A · PDF hardware": "88ac756518544e3f"
+   "line Line A · PDF forces": "bf9f56117ba3e612",
+   "line Line A · PDF hardware": "309c2974b9ef1fb9"
   }
  },
  "cases/V17-deflection-distribution.json": {
@@ -462,15 +462,15 @@
    "results": "f8aad0f8f6b05f9a",
    "form": "642ebbf09d3f9f88",
    "resultsPage": "adc713d90b73570e",
-   "pdf": "b9a02d066c6c2a2c",
+   "pdf": "15f2074a3227109a",
    "line Line A · elevation": "c5af817af40e566d",
    "line Line A · elevation + results": "d1668f0ee63f5c6c",
-   "line Line A · PDF forces": "cae827e79abb9299",
-   "line Line A · PDF hardware": "83bd83f510caf3fa",
+   "line Line A · PDF forces": "530b29933f494a75",
+   "line Line A · PDF hardware": "fe6602296d712862",
    "line Line B · elevation": "4f606010efc7e8a3",
    "line Line B · elevation + results": "137293c8945bd6fc",
-   "line Line B · PDF forces": "7007b31f3325efca",
-   "line Line B · PDF hardware": "4823c78e53a2c230"
+   "line Line B · PDF forces": "c1b246928630e122",
+   "line Line B · PDF hardware": "acb582258472e248"
   }
  },
  "cases/V18-wind-and-both.json": {
@@ -479,15 +479,15 @@
    "results": "f0943ac0c1abd404",
    "form": "050f8bd6cff9e01c",
    "resultsPage": "138a70d4d3034a7f",
-   "pdf": "fbd30e9d2af66a68",
+   "pdf": "bfb342a945fb4142",
    "line Line A · elevation": "542426ce9566987b",
    "line Line A · elevation + results": "12ff532f0a9c93ac",
-   "line Line A · PDF forces": "dee35312384ddac0",
-   "line Line A · PDF hardware": "3384b9cf04bf8010",
+   "line Line A · PDF forces": "0e8922b962b72024",
+   "line Line A · PDF hardware": "794b7125caa64939",
    "line Line B · elevation": "967863b04c6477d2",
    "line Line B · elevation + results": "9c396843ffef44e5",
-   "line Line B · PDF forces": "aabb64ee9a34425e",
-   "line Line B · PDF hardware": "3516063fd66df9e6"
+   "line Line B · PDF forces": "821126643617fdc6",
+   "line Line B · PDF hardware": "2a61d04321898350"
   }
  },
  "cases/V19-lrfd-omega.json": {
@@ -496,11 +496,11 @@
    "results": "ee99aa9ceb0397bb",
    "form": "c40b85cd52895635",
    "resultsPage": "3f52a8b22bf51fee",
-   "pdf": "46ca3ba370a4e966",
+   "pdf": "251d45a95c6423d0",
    "line Line A · elevation": "c701132991542935",
    "line Line A · elevation + results": "5bb6c644ddf0f423",
-   "line Line A · PDF forces": "49aea31a2d120a78",
-   "line Line A · PDF hardware": "cb49a4bf7d7fe34c"
+   "line Line A · PDF forces": "7772b226a0e0b84c",
+   "line Line A · PDF hardware": "7738f97fb135972d"
   }
  },
  "cases/V20-wswh-concrete-mixed.json": {
@@ -509,11 +509,11 @@
    "results": "d970d2d11afa5f0c",
    "form": "41e1fdb8ac5dc1bc",
    "resultsPage": "4ee25286443cb321",
-   "pdf": "e5ddc24738119fcb",
+   "pdf": "7e395957067a27f1",
    "line Line A · elevation": "fb93e658d0bfefb3",
    "line Line A · elevation + results": "d2b12839f9a1684f",
-   "line Line A · PDF forces": "3fce22cedcb62e79",
-   "line Line A · PDF hardware": "a561cf02a0a6bcf4"
+   "line Line A · PDF forces": "ce6dac9be610ed7d",
+   "line Line A · PDF hardware": "3ce6fefe60ae5fbb"
   }
  },
  "cases/V21-wswh-stack-raised.json": {
@@ -522,15 +522,15 @@
    "results": "5efac4d66604c61b",
    "form": "87214830c3b43543",
    "resultsPage": "1eb6c30a031c5b4e",
-   "pdf": "2c357d5ae4df00d6",
+   "pdf": "1c4e3fbb5fc53816",
    "line Line A · elevation": "ee8645d4d7a5c4c7",
    "line Line A · elevation + results": "fe5ec4d004013ebb",
    "line Line A · PDF forces": "ffaf73eca8fb7a60",
-   "line Line A · PDF hardware": "dbcde2193c5a2908",
+   "line Line A · PDF hardware": "34f102d2d32a3b47",
    "line Line B · elevation": "a5e1eebd206be161",
    "line Line B · elevation + results": "6c61844481c71fd0",
    "line Line B · PDF forces": "f2bc0e2dca5726a5",
-   "line Line B · PDF hardware": "170457622d6b9682"
+   "line Line B · PDF hardware": "f93b80a968e59ac4"
   }
  },
  "cases/V22-robustness.json": {
@@ -539,11 +539,11 @@
    "results": "c7f0bc69b85a62ba",
    "form": "4d9a7ab800511c77",
    "resultsPage": "a696eacfab8b8847",
-   "pdf": "835b0a335059c8fa",
+   "pdf": "2cbfd7a3b70aef65",
    "line Line A · elevation": "f032bf68783694d3",
    "line Line A · elevation + results": "5fc4c0c3f9b0e10b",
-   "line Line A · PDF forces": "d2551f27c85fd1a3",
-   "line Line A · PDF hardware": "7a0b0152139352a3"
+   "line Line A · PDF forces": "498c0d079378ae4c",
+   "line Line A · PDF hardware": "8c8deef329286a1b"
   }
  },
  "cases/V23-zero-share-wall.json": {
@@ -552,11 +552,11 @@
    "results": "7e6e55aefed444e4",
    "form": "3883b96963aeeb94",
    "resultsPage": "8b318d6065aa3b39",
-   "pdf": "c0ed5dd3c27b0027",
+   "pdf": "35cad943aa8b3f48",
    "line Line A · elevation": "4f606010efc7e8a3",
    "line Line A · elevation + results": "c53e0753ba6c017e",
-   "line Line A · PDF forces": "a9bd96f5059e26d0",
-   "line Line A · PDF hardware": "7a727117f03ed903"
+   "line Line A · PDF forces": "4d19deb92c1de6bb",
+   "line Line A · PDF hardware": "8174e4797c0f5814"
   }
  },
  "rules/V05.mjs": {
@@ -565,19 +565,19 @@
    "results": "9881fa6fb3becf68",
    "form": "6615b7d04f965888",
    "resultsPage": "65410f247961e256",
-   "pdf": "c2af5f6d5ed49a05",
+   "pdf": "2f538ebead42b80b",
    "line Line A · elevation": "0043551360c3b806",
    "line Line A · elevation + results": "93819e68ad92d694",
-   "line Line A · PDF forces": "8873933b81adb6e6",
-   "line Line A · PDF hardware": "e9315a5685db2408",
+   "line Line A · PDF forces": "79e5d89080b15284",
+   "line Line A · PDF hardware": "44f60a7eba113d86",
    "line Line B · elevation": "2857749984f14656",
    "line Line B · elevation + results": "ed8b655a11905258",
-   "line Line B · PDF forces": "d27dd8d153ddc97f",
-   "line Line B · PDF hardware": "4149a71767eef260",
+   "line Line B · PDF forces": "a7d901cbf119f908",
+   "line Line B · PDF hardware": "78cc3ffbc4abf80a",
    "line Line C · elevation": "ec2b4cec6400a86a",
    "line Line C · elevation + results": "886800116f41316d",
-   "line Line C · PDF forces": "d670b5740a48725b",
-   "line Line C · PDF hardware": "a415831b2869f61f"
+   "line Line C · PDF forces": "2da5d21f211ea436",
+   "line Line C · PDF hardware": "7031d1df5fed1287"
   }
  },
  "rules/V06.mjs": {
@@ -586,23 +586,23 @@
    "results": "4cd093f4fa1559f5",
    "form": "beb3d385eab53aa4",
    "resultsPage": "cf41dabf54b367e1",
-   "pdf": "f81499f183f9d0f5",
+   "pdf": "35b4eef7df7faf2d",
    "line Line S · elevation": "df750a0982c8c703",
    "line Line S · elevation + results": "b958abe8db3f8bb8",
-   "line Line S · PDF forces": "c80ca95e9f660d8a",
-   "line Line S · PDF hardware": "789fbc9efa18250c",
+   "line Line S · PDF forces": "b9e3c1b284ad00ad",
+   "line Line S · PDF hardware": "98c37e3ec3f39b24",
    "line Line H1 · elevation": "ca1e6fd36f57af38",
    "line Line H1 · elevation + results": "436e4b947313e275",
-   "line Line H1 · PDF forces": "0410ea5e5189efe3",
-   "line Line H1 · PDF hardware": "c8895989dd4b93b6",
+   "line Line H1 · PDF forces": "1f10e9931e7d2da1",
+   "line Line H1 · PDF hardware": "9c460879ec152dc9",
    "line Line H2 · elevation": "6c2514c6745d46cc",
    "line Line H2 · elevation + results": "461222de42edd4ed",
-   "line Line H2 · PDF forces": "1779504908760303",
-   "line Line H2 · PDF hardware": "a19c6c500b305b70",
+   "line Line H2 · PDF forces": "42c8e9455c512763",
+   "line Line H2 · PDF hardware": "50b8078334f08213",
    "line Line O · elevation": "e043c7fb750ea52a",
    "line Line O · elevation + results": "c63a6178f1971bb7",
-   "line Line O · PDF forces": "30eab3dfe4b3c41a",
-   "line Line O · PDF hardware": "98d9c0b666fd64e8"
+   "line Line O · PDF forces": "cc57ae0b76bc0eb4",
+   "line Line O · PDF hardware": "94c8d31b169ccf6d"
   }
  },
  "rules/V07.mjs": {
@@ -611,31 +611,31 @@
    "results": "f4c52d3a04384e0d",
    "form": "ec08e00d348b198b",
    "resultsPage": "20bf15ff05c1193f",
-   "pdf": "4a358b942966197f",
+   "pdf": "67eec46eb1217d50",
    "line Line A · elevation": "9c53bd34a373ddc0",
    "line Line A · elevation + results": "de570b679bcc438a",
-   "line Line A · PDF forces": "6cc59db2672bccc4",
-   "line Line A · PDF hardware": "d6f6173c53893fa2",
+   "line Line A · PDF forces": "c5f7326c8d643467",
+   "line Line A · PDF hardware": "72890ca1801d0c35",
    "line Line B · elevation": "dded1b57b2f11afc",
    "line Line B · elevation + results": "07e942f8240c4f7d",
-   "line Line B · PDF forces": "d8d52d0f721a9a76",
-   "line Line B · PDF hardware": "a06f5bb951bce331",
+   "line Line B · PDF forces": "dce93fb1e1d5fe2f",
+   "line Line B · PDF hardware": "01d7597092bd34f0",
    "line Line C · elevation": "1f220583ae2a8407",
    "line Line C · elevation + results": "bba6a610c808ff56",
-   "line Line C · PDF forces": "5d79a2774406b0c9",
-   "line Line C · PDF hardware": "21ffe9b289e9727c",
+   "line Line C · PDF forces": "28bdfebe2694ed3c",
+   "line Line C · PDF hardware": "afcb750830c249c3",
    "line Line D · elevation": "fec347614582a507",
    "line Line D · elevation + results": "413dd7b47047a628",
-   "line Line D · PDF forces": "2489216b58996f66",
-   "line Line D · PDF hardware": "c67e8587c2f50ad0",
+   "line Line D · PDF forces": "bc6b19651a1f7d0e",
+   "line Line D · PDF hardware": "e2a3d0fc5b712c6d",
    "line Line E · elevation": "1a2d4feaf846ef6c",
    "line Line E · elevation + results": "d9e6300345b4ab6e",
-   "line Line E · PDF forces": "0249713a5378daab",
-   "line Line E · PDF hardware": "b08af4fa20bc61a6",
+   "line Line E · PDF forces": "7cb40e93aff973dd",
+   "line Line E · PDF hardware": "a9c0ca4b0a7cb121",
    "line Line F · elevation": "6acec9bfba2af9b1",
    "line Line F · elevation + results": "050f423078ef5ece",
-   "line Line F · PDF forces": "8c33cf057eba04ec",
-   "line Line F · PDF hardware": "1100589fb2f3c546"
+   "line Line F · PDF forces": "4c50775f8dc48816",
+   "line Line F · PDF hardware": "924f9d694eba71c7"
   }
  },
  "rules/V16.mjs": {
@@ -644,19 +644,19 @@
    "results": "ba41754093f7d0ce",
    "form": "8f968cc7ca87a49b",
    "resultsPage": "b010c88066b9d256",
-   "pdf": "d4929e3de0493836",
+   "pdf": "8ad6c0e5f48d40dc",
    "line Line A · elevation": "e29023ac1adce807",
    "line Line A · elevation + results": "e1a54992b35454de",
-   "line Line A · PDF forces": "f58c772ba0749378",
-   "line Line A · PDF hardware": "03adc1aa2148e886",
+   "line Line A · PDF forces": "2bc1578a1c256644",
+   "line Line A · PDF hardware": "2dc2457f9da8187b",
    "line Line B · elevation": "2019c0883840ae39",
    "line Line B · elevation + results": "8c65ad896ba3698c",
-   "line Line B · PDF forces": "8505a1bd0631402b",
-   "line Line B · PDF hardware": "bc196d821fef0289",
+   "line Line B · PDF forces": "d3acb79e3b937f96",
+   "line Line B · PDF hardware": "329137f0f2dd2dc7",
    "line Line C · elevation": "02513085baf32b71",
    "line Line C · elevation + results": "94ccfb479a2ac3e3",
-   "line Line C · PDF forces": "6285acc75c026c5c",
-   "line Line C · PDF hardware": "a4468b0e7f5f1be1"
+   "line Line C · PDF forces": "8bad66665e2bde21",
+   "line Line C · PDF hardware": "dfb09654322936bf"
   }
  }
 }

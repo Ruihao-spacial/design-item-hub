@@ -1030,9 +1030,9 @@ export const diaphragmAnalysis = {
 
   // Phase 8 (user 2026-11-10): the PDF gets the same recalculated result as the screen (results.js currentOutputs →
   // calc with the links resolved); its plan (with the linked walls) rides on it, not enumerable. tdReport.js.
-  pdfSections(inputs, outputs) {
+  pdfSections(inputs, outputs, ctx) {
     const r = outputs && outputs.analysis ? outputs : calcAll(inputs);
-    return daPdfSections(inputs, r, r.plan || planWithLinks(inputs).plan);
+    return daPdfSections(inputs, r, r.plan || planWithLinks(inputs).plan, ctx || null);
   },
 };
 

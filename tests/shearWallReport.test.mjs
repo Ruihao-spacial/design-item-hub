@@ -117,6 +117,8 @@ test('Forces: the ASD envelope = the largest ASD LC at each end; an LRFD LC uses
   assert.ok(forceOptions(ln).some(g => g.label.startsWith('Ω₀ ASD')), 'Ω₀ LCs in the dropdown');
 });
 
+// the sections of one wall line: from its heading to the next line heading (or the appendix)
+const lineSecs = (secs, pre) => { const i = secs.findIndex(x => x.heading === 'Wall line ' + pre); const j = secs.findIndex((x, k) => k > i && x.heading); return secs.slice(i, j < 0 ? secs.length : j); };
 test('PDF per wall line: front pages are project-wide; each line starts a sheet; no table mixes lines', () => {
   const inp = caseInputs('V17-deflection-distribution.json'); // two lines (A and B)
   for (const report of ['summary', 'detailed']) {
@@ -124,11 +126,11 @@ test('PDF per wall line: front pages are project-wide; each line starts a sheet;
     const out = calcAll(inp);
     const lines = out.perDirection.flatMap(d => d.perLine.map(ln => ({ d, ln })));
     assert.ok(lines.length >= 2);
-    // front (user review 2026-10-01): design data without nailing / distribution / wall DL rows, lateral loading of all
-    // lines per direction, load cases + LCs, wall lines table (no sheet column)
-    const design = secs.find(x => x.title === 'Design Data').rows.map(r => r[0]);
+    // front (user review 2026-10-01): design data without nailing / distribution / wall DL rows, load cases + LCs, wall
+    // lines table (no sheet column); no all-lines lateral loading table (user 2026-12-17: each line section has its own)
+    const design = secs.find(x => x.title === 'Design data').table.rows.map(r => r[0]);
     assert.ok(!design.some(r => /Nailing capacities|Wall distribution|Wall DL/.test(r)), design.join(', '));
-    assert.ok(secs.some(x => /^Lateral loading — .* \(unfactored, all lines\)$/.test(x.title)), 'lateral loading on the front');
+    assert.ok(!secs.some(x => /^Lateral loading — .* \(unfactored, all lines\)$/.test(x.title)), 'no all-lines lateral loading on the front');
     const idx = secs.find(x => x.title === 'Wall lines');
     assert.equal(idx.table.rows.length, lines.length);
     assert.deepEqual(idx.table.headers, ['Direction', 'Line', 'Walls', 'Status']);
@@ -137,12 +139,20 @@ test('PDF per wall line: front pages are project-wide; each line starts a sheet;
       const pre = d.dirName + ' / ' + ln.lineName;
       const head = secs.find(x => x.heading === 'Wall line ' + pre);
       assert.ok(head && head.pageBreakBefore, 'large heading on a new sheet for ' + pre);
-      for (const t of [' — Line definition', ' — Walls (definition)', ' — Elevation — end forces, ASD envelope', ' — Elevation — hardware'])
-        assert.ok(secs.some(x => x.title.startsWith(pre + t)), pre + t);
+      // user 2026-12-17: titles inside a line drop the line name (the heading carries it); the elevation keeps it
+      const own = lineSecs(secs, pre);
+      // user 2026-12-17: line definition and lateral loads are in the two-column Line summary; the heading repeats on
+      // every page of the line, so the elevation title no longer carries the line name
+      const sum = own.find(x => x.title === 'Line summary');
+      assert.ok(sum && sum.columns === 2 && sum.rows.some(r => r[0] === 'Line length') && sum.rows.some(r => /^Lateral load, /.test(r[0])), pre + ' — Line summary');
+      assert.ok(own.some(x => x.title === 'Walls (definition)'), pre + ' — Walls (definition)');
+      assert.ok(own.some(x => x.title.startsWith('Elevation — end forces, ASD envelope')), pre + ' — Elevation');
+      // one elevation per line in the PDF (user 2026-12-17): the end-force view; the hardware view is on screen only
+      assert.ok(!secs.some(x => x.title.startsWith(pre + ' — Elevation — hardware')), pre + ': no hardware elevation');
     }
     for (const { d, ln } of lines) {
       const marks = new Set(ln.perLevel.flatMap(pl => pl.walls.map(w => w.mark)));
-      for (const s of secs.filter(x => x.title.startsWith(d.dirName + ' / ' + ln.lineName + ' — Wall schedule'))) {
+      for (const s of lineSecs(secs, d.dirName + ' / ' + ln.lineName).filter(x => / — wall schedule, /.test(x.title))) {
         for (const r of s.table.rows) assert.ok(marks.has(String(r[0]).replace(/ \(.*\)$/, '')), report + ': ' + r[0] + ' belongs to ' + ln.lineName);
       }
     }
@@ -209,7 +219,7 @@ test('PDF elevation: standard scale (largest of 1/4", 3/16", 1/8" within 2 parts
   const inp = caseInputs('V17-deflection-distribution.json');
   const secs = shearWallDesign.pdfSections({ ...inp, pdfReport: 'summary' });
   const ev = secs.filter(x => x.elevation);
-  assert.ok(ev.length >= 4 && ev.every(x => x.landscape && x.elevation.width > 0 && x.title.includes(` — horizontal scale 1/4" = 1'-0"`)), ev.map(x => x.title).join(' | '));
+  assert.ok(ev.length >= 2 && ev.every(x => x.landscape && /^Elevation — end forces/.test(x.title) && x.elevation.width > 0 && x.title.includes(` — horizontal scale 1/4" = 1'-0"`)), ev.map(x => x.title).join(' | '));
   const o = calcAll(inp), line = inp.directions[0].lines[1], ln = o.perDirection[0].perLine[1];
   const plan = planPdfElevation(line, 684), view = { pxPerFt: plan.pxPerFt, ...plan.parts[0] };
   const svg = renderElevationForPdf(line, inp.levels, inp.wallDLTypes, ln, 0, 'hardware', view);
@@ -244,8 +254,9 @@ const tc1 = () => {
 // Visible label texts (halo copies skipped) as "text @ x,y", inside the drawing (legend / notes excluded);
 // the manual-override marker is ✎ in the tool (click to change) and * in print
 const sceneLabels = (svg, maxY) => new Set([...svg.querySelectorAll('text')]
-  .filter(t => !t.getAttribute('stroke') && +t.getAttribute('y') <= maxY && !/^\d+$/.test(t.textContent))
-  .map(t => t.textContent.replace(/✎/g, '*') + ' @ ' + Math.round(+t.getAttribute('x')) + ',' + Math.round(+t.getAttribute('y'))));
+  // halo copy = stroke and fill the same colour; a label with its own halo (tool wall marks; plain in print) counts
+  .filter(t => !(t.getAttribute('stroke') && t.getAttribute('stroke') === t.getAttribute('fill')) && +t.getAttribute('y') <= maxY && !/^\d+$/.test(t.textContent))
+  .map(t => t.textContent.replace(/✎/g, '*').replace(/ (· design deferred|\(deferred\)|Ω₀)$/, '') + ' @ ' + Math.round(+t.getAttribute('x')) + ',' + Math.round(+t.getAttribute('y'))));
 // The tool's elevation at a given scale (px per ft), with the Forces / Hardware checkboxes set
 function liveSvg(line, levels, results, pxPerFt, { forces, hw }) {
   const p = Object.getPrototypeOf(document.createElement('div')); // the stand-in DOM has no layout: set the width
@@ -346,7 +357,9 @@ test('Elevation labels keep a 4 px gap side by side; P-1 (inside SW-6) goes to n
 });
 
 test('Calc sheet: the PDF Detailed calc sheet of every wall is the tool calc sheet (same headings, same table cells)', () => {
-  const norm = (x) => String(x).replace(/_{([^}]*)}/g, '$1').replace(/s+/g, ' ').trim(); // compare plain text (subscripts dropped)
+  // compare plain text (subscripts dropped); the screen's arrow marks print as words in the PDF (guide §5)
+  const norm = (x) => String(x).replace(' ← governs (used for drift)', ' (governs, used for drift)').replace(/ ← used\b/, ' (governs)')
+    .replace(/_{([^}]*)}/g, '$1').replace(/\s+/g, ' ').trim();
   let walls = 0;
   for (const [name, inp] of [['TC-1', tc1()], ['V14', caseInputs('V14-ftao-apa-t555.json')], ['V20', caseInputs('V20-wswh-concrete-mixed.json')]]) {
     const o = calcAll(inp);

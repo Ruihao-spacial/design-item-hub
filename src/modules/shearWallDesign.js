@@ -1,4 +1,5 @@
 import { el, clearEl, numOrBlank, sameNumber, showToast } from '../utils.js';
+import { sortedOpenings } from './shearWallOpenings.js';
 import {
   resetIds, resetWallNum, resetElementNums, defaultInputs,
   newLevel, newWallDLType, newLine, newWallId, nextWallMark,
@@ -15,6 +16,7 @@ import { NAILING_TABLE, SHEATHING_TYPES, FOOTNOTE_10_NOTE, sheathingLabel } from
 import { renderHardwareTab as renderHardwareTabView, hardwareAppendixSections } from './shearWallHardwareTab.js';
 import { lrfdCap, getGradeById, woodBasis, sillProps, SPECIES, speciesOf, dimGrades, ptGrades, groupLabel, strapSpanOf } from './shearWallHardware.js';
 import { DRIFT_ROWS, driftLimit } from './shearWallDeflection.js';
+import { fmt, LEVEL, status } from '../pdfFormat.js';
 import { WSWH_NOTES, SSWH_NOTES, WSWH_FC, conditionLabel, lateralDeferred, DEFERRED_TEXT } from './shearWallWswh.js';
 // Strong-Wall family of a wall result: 'SSWH' only for steel panels (WSWH results carry no family field)
 const famOf = (w) => (w && w.wswh && w.wswh.family) || 'WSWH';
@@ -1261,133 +1263,202 @@ export const shearWallDesign = {
   // Always built from the definition — stored results are only a snapshot
   // PDF report (user 2026-10-01): organised per wall line — every table belongs to one line. Front pages hold only what
   // is common to all lines (design data, levels, load cases, LC#, line index). Summary = schedules; Detailed = + calcs.
-  pdfSections(inputs) {
+  pdfSections(inputs, _outputs, ctx = {}) {
     const sections = [];
     const outputs = calcAll(inputs);
     const detailed = (inputs.pdfReport || 'summary') === 'detailed';
     const P = (rows) => rows.map(r => (r.cells || r).map(pdfCell));
     const wood = woodBasis(inputs);
+    const sourceOf = (id) => (id && typeof ctx.source === 'function' ? ctx.source(id) : null);
 
     // === Front pages ===
+    // Design data (guide §2): one Parameter | Value | Unit | Ref table; values copied from a linked Seismic Base Shear
+    // name their source
+    const bsId = (inputs.refs || {}).baseShearSource;
+    const bsFrom = bsId ? ' (from ' + (sourceOf(bsId) || 'Seismic Base Shear') + ')' : '';
+    const num = (f, v) => (v === '' || v == null ? '—' : f(v));
+    const lim = driftLimit(inputs.driftRow, inputs.riskCategory);
     const configRows = [
-      ['Report', detailed ? 'Detailed (schedules + calcs per wall line)' : 'Summary (schedules per wall line)'],
-      ['Load Type', inputs.loadType || '—'], ['S_DS', inputs.sds || '—'],
-      ['C_d / I_e / Risk Category', (inputs.cd || '—') + ' / ' + (inputs.ie || '—') + ' / ' + (inputs.riskCategory || '—') + ((inputs.refs || {}).baseShearSource ? ' (linked to Seismic Base Shear)' : '')],
-      ['Ω_0 (forces only)', String(omega0Of(inputs))],
-      ['Default Wall', (inputs.wallThickness || '4') + '" framing'],
-      ['Species', wood.speciesLabel + ' — hardware tables ' + groupLabel(wood.group)],
-      ['Grade — dimension lumber', wood.dim.label + ' (NDS 2018 Table ' + wood.dim.table + '; studs, plates, 2x / 4x posts)'],
-      ['Grade — posts & timbers', wood.pt.label + ' (NDS 2018 Table 4D; 6x6, 8x6 posts)'],
-      ['Sheathing (G_a)', sheathingLabel(inputs.sheathing)],
-      ['Sill plate (crushing in the deflection Δ_{c})', 'F_{c⊥} = ' + sillProps(wood, '4').Fcperp + ' psi (2x4) / ' + sillProps(wood, '6').Fcperp + ' psi (2x6), ' + wood.dim.label + ', NDS Table ' + wood.dim.table],
-      ['Drift limit', ((DRIFT_ROWS.find(r => r.id === inputs.driftRow) || DRIFT_ROWS[0]).label) + (driftLimit(inputs.driftRow, inputs.riskCategory) != null ? ' — ' + driftLimit(inputs.driftRow, inputs.riskCategory) + '·h_{sx}' : '')],
+      ['Report', detailed ? 'Detailed (schedules + calcs per wall line)' : 'Summary (schedules per wall line)', '', ''],
+      ['Load type', inputs.loadType || '—', '', ''],
+      ['S_{DS}', num(fmt.coef, inputs.sds) + bsFrom, 'g', 'ASCE 7-22 §11.4.5'],
+      ['C_{d}', num(fmt.factor, inputs.cd) + bsFrom, '', 'ASCE 7-22 Table 12.2-1'],
+      ['I_{e}', num(fmt.factor, inputs.ie) + bsFrom, '', 'ASCE 7-22 Table 1.5-2'],
+      ['Ω_{0} (forces only)', fmt.factor(omega0Of(inputs)) + bsFrom, '', 'ASCE 7-22 Table 12.2-1'],
+      ['Risk category', (inputs.riskCategory || '—') + bsFrom, '', 'ASCE 7-22 Table 1.5-1'],
+      ...(inputs.seismicDesignCategory ? [['Seismic design category', inputs.seismicDesignCategory + bsFrom, '', 'ASCE 7-22 §11.6']] : []),
+      ['Default wall framing', String(inputs.wallThickness || '4'), 'in', ''],
+      ['Species', wood.speciesLabel + ' (hardware tables ' + groupLabel(wood.group) + ')', '', 'NDS 2018'],
+      ['Grade, dimension lumber', wood.dim.label + ' (studs, plates, 2x / 4x posts)', '', 'NDS 2018 Table ' + wood.dim.table],
+      ['Grade, posts and timbers', wood.pt.label + ' (6x6, 8x6 posts)', '', 'NDS 2018 Table 4D'],
+      ['Sheathing (G_{a})', sheathingLabel(inputs.sheathing), '', 'SDPWS 2021 Table 4.3A'],
+      ['Sill plate F_{c⊥} (crushing in Δ_{c}), 2x4 / 2x6', sillProps(wood, '4').Fcperp + ' / ' + sillProps(wood, '6').Fcperp + ' (' + wood.dim.label + ')', 'psi', 'NDS 2018 Table ' + wood.dim.table],
+      ['Drift limit', (DRIFT_ROWS.find(r => r.id === inputs.driftRow) || DRIFT_ROWS[0]).label + (lim != null ? ': ' + lim + '·h_{sx}' : ''), '', 'ASCE 7-22 Table 12.12-1'],
     ];
     if (inputs.loadType !== 'seismic') {
-      configRows.push(['Service wind α_s', inputs.alphaS || '— (wind deflection not computed)']);
-      configRows.push(['Wind drift limit', 'h_{sx} / ' + windLimitDen(inputs) + ' (serviceability, ASCE 7-22 Commentary CC.2.2; report only)']);
+      configRows.push(['Service wind α_{s}', inputs.alphaS || '— (wind deflection not computed)', '', '']);
+      configRows.push(['Wind drift limit', 'h_{sx} / ' + windLimitDen(inputs) + ' (serviceability, report only)', '', 'ASCE 7-22 Commentary CC.2.2']);
     }
-    sections.push({ title: 'Design Data', rows: configRows });
+    configRows.push(['Design standards', 'Shear walls SDPWS 2021; wood members and hardware NDS 2018; loads ASCE 7-22', '', '']);
+    sections.push({ title: 'Design data', table: { headers: ['Parameter', 'Value', 'Unit', 'Ref'], rows: configRows, colWidths: [0.3, 0.38, 0.07, 0.25], roomy: true } });
     if (inputs.levels && inputs.levels.length) {
       let elev = 0;
       const rows = [];
-      for (let i = inputs.levels.length - 1; i >= 0; i--) { elev += parseFloat(inputs.levels[i].floorToFloor) || 0; rows.unshift([inputs.levels[i].name || '?', numOrBlank(inputs.levels[i].floorToFloor), elev.toFixed(1)]); }
-      sections.push({ title: 'Levels (top to bottom)', table: { headers: ['Level', 'Floor-to-Floor (ft)', 'Elevation (ft)'], rows } });
+      for (let i = inputs.levels.length - 1; i >= 0; i--) { const h = parseFloat(inputs.levels[i].floorToFloor); elev += h || 0; rows.unshift([inputs.levels[i].name || '?', Number.isFinite(h) ? fmt.ft(h) : '—', fmt.ft(elev)]); }
+      sections.push({ title: 'Levels (top to bottom)', table: { headers: ['Level', 'Floor-to-floor (ft)', 'Elevation (ft)'], rows, roomy: true } });
     }
-    for (const dir of (inputs.directions || [])) {
-      const rows = [];
-      for (const line of (dir.lines || [])) for (const lvl of (inputs.levels || [])) {
-        const e = (line.levelLoads || {})[lvl.id] || {};
-        rows.push([line.name || '?', lvl.name || '?', numOrBlank(e.seismic) || '—', numOrBlank(e.wind) || '—']);
-      }
-      if (rows.length) sections.push({ title: 'Lateral loading — ' + dir.name + ' (unfactored, all lines)', table: { headers: ['Line', 'Level', '1.0E (k)', '1.0W (k)'], rows, colWidths: [0.3, 0.3, 0.2, 0.2] } });
-    }
-    sections.push({ title: 'Load Cases (unfactored)', table: { headers: LOAD_CASE_HEADERS, rows: loadCaseTableRows(inputs), colWidths: [0.1, 0.35, 0.55] } });
-    sections.push({ title: 'Load Combinations', table: { headers: LC_HEADERS, rows: lcTableRows(inputs), colWidths: [0.07, 0.1, 0.33, 0.14, 0.36] } });
-    sections.push({ title: 'Load combination note', text: designBasisNote(inputs) });
+    // (user 2026-12-17: no all-lines lateral loading table here — each line section has its own)
+    sections.push({ title: 'Load cases (unfactored)', table: { headers: LOAD_CASE_HEADERS, rows: loadCaseTableRows(inputs), colWidths: [0.1, 0.35, 0.55], roomy: true } });
+    // long role sentences → a short role in the cell and a numbered note under the table (user 2026-12-17: tables too dense)
+    const roleNotes = [];
+    const lcRows = lcTableRows(inputs).map(r => {
+      const role = String(r[4] == null ? '' : r[4]);
+      if (role.length <= 30) return r;
+      let n = roleNotes.indexOf(role);
+      if (n < 0) { roleNotes.push(role); n = roleNotes.length - 1; }
+      return [...r.slice(0, 4), role.split(/ — |; | \(/)[0] + ' (' + (n + 1) + ')'];
+    });
+    sections.push({ title: 'Load combinations', table: { headers: LC_HEADERS, rows: lcRows, colWidths: [0.08, 0.12, 0.4, 0.16, 0.24], roomy: true } });
+    // one numbered list: the role notes (numbered from the table), then the load combination basis
+    sections.push(...notesSections([...roleNotes, ...sentenceLines(designBasisNote(inputs)).split('\n').filter(Boolean)]));
     if (!outputs || !outputs.perDirection) return sections;
     const lines = outputs.perDirection.flatMap(dir => dir.perLine.map(ln => ({ dir, ln })));
     const statusOf = (st) => (st.failing || st.issues || st.drift === 'NG' || st.checksFailed ? 'NG' : st.warned || st.distWarnings || st.windDriftNG || st.depthBlank ? 'WARN' : 'OK');
     sections.push({ title: 'Wall lines', table: {
-      headers: ['Direction', 'Line', 'Walls', 'Status'], colWidths: [0.25, 0.35, 0.15, 0.25],
+      headers: ['Direction', 'Line', 'Walls', 'Status'], colWidths: [0.25, 0.35, 0.15, 0.25], roomy: true,
       rows: lines.map(({ dir, ln }) => {
         const st = lineStats(ln), s = statusOf(st);
-        return [dir.dirName, ln.lineName, String(st.walls), s === 'NG' ? { t: 'NG', color: DC_RGB.fail } : s === 'WARN' ? { t: 'WARN', color: DC_RGB.warn } : { t: 'OK', color: DC_RGB.pass }];
+        return [dir.dirName, ln.lineName, String(st.walls), status(s)];
       }) } });
+    // line loads copied from linked Diaphragm Analysis items (guide §4): 'lineId|level name' → source name
+    const daFrom = {};
+    for (const id of (inputs.refs || {}).diaphragmSources || []) {
+      const it = (ctx.items || []).find(x => x.id === id), o = (it && it.outputs) || {};
+      const name = sourceOf(id);
+      if (!name) continue;
+      for (const lf of o.lineForces || []) daFrom[lf.swdLineId + '|' + String(o.level || '').trim().toLowerCase()] = name;
+    }
 
     // === One section per wall line ===
+    // (user 2026-12-17: too congested) titles drop the line name — the line heading carries it (only the pages of
+    // their own, elevation and wall calc sheets, keep it); per-line tables print roomy and ≤ ~8 columns; long cell text
+    // moves to numbered notes under the table
+    const R = (table) => ({ ...table, roomy: true });
     for (const { dir, ln } of lines) {
       const lst = lineStats(ln);
       const prefix = dir.dirName + ' / ' + ln.lineName;
-      const T = (name) => prefix + ' — ' + name;
+      const T = (name) => name;
+      const TL = (name) => prefix + ' — ' + name;
       const inLine = (inputs.directions || []).flatMap(d => d.lines || []).find(l => l.id === ln.lineId) || {};
       // 1. status + distribution warnings
-      sections.push({ heading: 'Wall line ' + prefix, title: 'Line summary', anchor: 'line:' + ln.lineId, pageBreakBefore: true, rows: [
-        ['Status', statusOf(lst)],
+      // user 2026-12-17: summary, line definition and lateral loads in one two-column block; notes in one list
+      // the summary's Distribution row (approach + result) replaces the definition's setting row (no repeat)
+      const defRows = lineDefinitionRows(inputs, dir, inLine).filter(r => r[0] !== 'Distribution').map(r => (/^ρ \(direction/.test(r[0]) ? ['ρ', r[1]] : r));
+      const loadRows2 = (inputs.levels || []).map(lvl => { const e = (inLine.levelLoads || {})[lvl.id] || {};
+        const from = daFrom[inLine.id + '|' + String(lvl.name || '').trim().toLowerCase()];
+        return ['Lateral load, ' + (lvl.name || '?'), fmt.kip(e.seismic) + ' kip ' + LEVEL.E + ' / ' + fmt.kip(e.wind) + ' kip ' + LEVEL.W + (from ? ' (from ' + from + ')' : '')] });
+      sections.push({ heading: 'Wall line ' + prefix, title: 'Line summary', anchor: 'line:' + ln.lineId, pageBreakBefore: true, columns: 2, rows: [
+        ['Status', status(statusOf(lst))],
         ['Walls', lst.walls + (lst.failing ? ' (' + lst.failing + ' failing)' : '') + (lst.warned ? ', ' + lst.warned + ' h/b warning' : '')],
-        ['Max sheathing D/C', lst.walls ? lst.maxDC.toFixed(2) : '—'],
+        ['Max sheathing D/C', lst.walls ? fmt.dc(lst.maxDC) : '—'],
         ['Distribution', distributionText(ln)],
         ['Story drift', (lst.drift || '—') + (ln.driftSizing ? ' — ' + (ln.driftSizing.mode === 'bypass' ? 'check bypassed (report only)' : 'check on') : '')
           + (lst.windDriftNG ? '; wind drift over h/' + ((ln.drift && ln.drift.windLimitDen) || 400) + ' at ' + lst.windDriftNG + ' level(s) (report only)' : '')],
         ...(ln.driftSizing && ln.driftSizing.note ? [['Drift sizing', ln.driftSizing.note]] : []),
         ['Load path issues', String(lst.issues)],
         ['Equilibrium checks', lst.checksFailed ? lst.checksFailed + ' failed' : 'all pass'],
+        ...defRows, ...loadRows2,
       ] });
       const ws = distWarningsOf(ln);
       if (ws.length) sections.push({ title: T('Distribution warnings'), rows: ws.map(w => [(w.level === 'big' ? 'WARNING — walls carry more than designed' : 'Warning — ' + (w.elementMark || ''))
         + (w.reviewed ? ' — engineer reviewed OK' + (w.reviewDate ? ' ' + w.reviewDate : '') : w.reviewStale ? ' — review stale (values changed)' : ''),
         w.reviewed ? w.message : { t: w.message, color: DC_RGB.warn }]) });
       const dwF = (ln.depthWarnings || []).filter(d => !d.ground), dwG = (ln.depthWarnings || []).filter(d => d.ground);
-      if (dwF.length) sections.push({ title: T('Floor plate depth not entered'), rows: dwF.map(dw => [dw.levelName || '—', { t: '⚠ ' + dw.message, color: DC_RGB.warn }]) });
-      if (dwG.length) sections.push({ title: T('Ground depth note'), rows: dwG.map(dw => [dw.levelName || '—', 'ⓘ ' + dw.message]) });
-      // item 2: a wall height set on this line (user 2026-12-15: an information note, not a warning)
+      // notes of the line, one numbered list (floor depth, assumptions, wall height); ground depth = a plain assumption
       const hOwn = (inputs.levels || []).filter(l => lineHeightOverride(inLine, l.id) != null);
-      if (hOwn.length) sections.push({ title: T('Wall height set for this line'), rows: hOwn.map(l => [l.name || '—',
-        'ⓘ ' + lineHeightOverride(inLine, l.id) + ' ft (story height ' + (parseFloat(l.floorToFloor) || 0) + ' ft) — used for the results of this line']) });
-      // line and wall definitions (user review 2026-10-01: the inputs of the line were not shown anywhere)
-      sections.push({ title: T('Line definition'), rows: lineDefinitionRows(inputs, dir, inLine) });
+      sections.push(...notesSections([
+        ...dwF.map(dw => 'Floor plate depth not entered (' + (dw.levelName || '—') + '): ' + dw.message),
+        ...dwG.map(dw => 'Assumption: ground depth (1st floor to top of concrete) not entered — 0 in used: the overturning height of the ' + (dw.levelName || '1st-story') + ' walls is the floor-to-floor height only.'),
+        ...hOwn.map(l => 'Wall height set for this line, ' + (l.name || '—') + ': ' + lineHeightOverride(inLine, l.id) + ' ft (story height ' + (parseFloat(l.floorToFloor) || 0) + ' ft), used for the results of this line.'),
+        ...(frameRows(ln).length ? sentenceLines(FRAME_NOTE).split('\n') : []),
+        ...(ln.drift && ln.drift.missing ? ['Story drift: ' + ln.drift.missing] : []),
+      ], 'Notes'));
+      // walls: the openings (a long list) go to notes under the table
       const wdef = wallDefinitionTableRows(inputs, inLine);
-      if (wdef.length) sections.push({ title: T('Walls (definition)'), table: { headers: WALL_DEF_HEADERS, rows: wdef, colWidths: [0.07, 0.09, 0.1, 0.07, 0.07, 0.07, 0.06, 0.12, 0.35] } });
+      if (wdef.length) {
+        // Grids column (user 2026-12-17): the cross grids each wall sits on / between — only for items that adopted the
+        // Diaphragm Analysis plan grids (planViewOf); others keep x from the line start only
+        const cross = (planViewOf(inputs, inLine) || {}).cross || [];
+        if (cross.length) {
+          const g = (inLine.walls || []).map(w => wallGridLabel(cross, parseFloat(w.position) || 0, (parseFloat(w.position) || 0) + (parseFloat(w.length) || 0)));
+          sections.push({ title: T('Walls (definition)'), table: R({ headers: [...WALL_DEF_HEADERS.slice(0, 4), 'Grids', ...WALL_DEF_HEADERS.slice(4, 8)],
+            rows: wdef.map((r, i) => [...r.slice(0, 4), g[i], ...r.slice(4, 8)]), colWidths: [0.09, 0.1, 0.12, 0.08, 0.1, 0.1, 0.08, 0.08, 0.25] }) });
+        } else
+        sections.push({ title: T('Walls (definition)'), table: R({ headers: WALL_DEF_HEADERS.slice(0, 8), rows: wdef.map(r => r.slice(0, 8)), colWidths: [0.1, 0.12, 0.13, 0.1, 0.12, 0.1, 0.1, 0.23] }) });
+        sections.push(...notesSections(wdef.filter(r => r[8] && r[8] !== '—').map(r => r[0] + ' openings (from the wall\'s left end, ft): ' + r[8]), 'Wall openings'));
+      }
       const ed = elementDefinitionRows(inputs, inLine);
-      if (ed.length) sections.push({ title: T('Posts and beams (definition)'), table: { headers: ELEMENT_DEF_HEADERS, rows: ed, colWidths: [0.1, 0.1, 0.1, 0.25, 0.45] } });
-      // 2. this line's loading
-      const loadRows = (inputs.levels || []).map(lvl => { const e = (inLine.levelLoads || {})[lvl.id] || {}; return [lvl.name || '?', numOrBlank(e.seismic) || '—', numOrBlank(e.wind) || '—']; });
-      sections.push({ title: T('Lateral loading (unfactored)'), table: { headers: ['Level', '1.0E (k)', '1.0W (k)'], rows: loadRows, colWidths: [0.4, 0.3, 0.3] } });
+      if (ed.length) sections.push({ title: T('Posts and beams (definition)'), table: R({ headers: ELEMENT_DEF_HEADERS, rows: ed, colWidths: [0.1, 0.1, 0.1, 0.25, 0.45] }) });
+      // 2. this line's loading (lateral loads per level are in the Line summary)
       const gRows = gravityInputRows(inputs, inLine);
-      if (gRows.length) sections.push({ title: T('Gravity loads'), table: { headers: GRAVITY_INPUT_HEADERS, rows: gRows, colWidths: [0.14, 0.05, 0.12, 0.17, 0.24, 0.28] } });
-      // 3. wall schedule per level (* = manual override)
+      if (gRows.length) sections.push({ title: T('Gravity loads'), table: R({ headers: GRAVITY_INPUT_HEADERS, rows: gRows, colWidths: [0.14, 0.05, 0.12, 0.17, 0.24, 0.28] }) });
+      // shear distribution (share of the line load to each wall) before the wall schedule (user 2026-12-17)
+      sections.push(...distributionSections(ln));
+      // 3. wall schedule per level (* = manual override), in two tables: sheathing and forces / hardware
       for (const pl of ln.perLevel) {
         if (!pl.walls.length) continue;
-        let anyManual = false;
-        const rows = wallScheduleRows(pl).map((r, i) => {
+        let manualA = false, manualB = false;
+        const hasFtao = pl.walls.some(w => w.method === 'ftao');
+        const rowsA = [], rowsB = [];
+        wallScheduleRows(pl).forEach((r, i) => {
           const w = pl.walls[i], wIn = (inLine.walls || []).find(x => x.id === w.wallId) || {};
-          const star = (c, on) => { if (!on) return c; anyManual = true; return typeof c === 'object' ? { ...c, t: c.t + ' *' } : c + ' *'; };
-          const out = r.slice();
-          out[2] = star(out[2], !!wIn.nailingPattern);
-          out[7] = star(out[7], !!wIn.anchorageLeftOverride); out[8] = star(out[8], !!wIn.anchorageRightOverride);
-          out[9] = star(out[9], !!wIn.postLeftOverride); out[10] = star(out[10], !!wIn.postRightOverride);
-          return out;
+          const star = (c, on, b) => { if (!on) return c; if (b) manualB = true; else manualA = true; return typeof c === 'object' ? { ...c, t: c.t + ' *' } : c + ' *'; };
+          // sheathed / FTAO walls: capacity and v in plf with 1 decimal (fmt.plf); panels (lb) and frames as on screen
+          const plfWall = w.method !== 'wswh' && w.method !== 'frame';
+          const nail = plfWall ? (w.nailing ? w.nailing.label : '?') + (w.effectiveCapacity != null ? ' — ' + fmt.plf(w.effectiveCapacity) + ' plf' : '') : r[2];
+          const vCell = plfWall ? dcCell(fmt.plf(w.unitShear_ASD) + ' (' + fmt.dc(w.dcRatio) + ')', w.dcRatio)
+            : w.method === 'frame' ? 'V ' + fmt.kip(w.share_1E) + ' kip ' + LEVEL.E + ' / ' + fmt.kip(w.share_1W) + ' kip ' + LEVEL.W : r[4];
+          rowsA.push([r[0], star(nail, !!wIn.nailingPattern), r[3], vCell, r[5], r[6], r[11]]);
+          // FTAO strap (user 2026-12-17: the hardware elevation, its only place in the Summary, is no longer printed)
+          const st = w.method === 'ftao' && w.ftao ? w.ftao.strap : null;
+          const ftao = w.method !== 'ftao' ? '—' : st ? star(dcCell(st.id + ' (' + f2(w.ftao.strapDC) + ')', w.ftao.strapDC), st.override, true) : OVER();
+          rowsB.push([r[0], star(r[7], !!wIn.anchorageLeftOverride, true), star(r[8], !!wIn.anchorageRightOverride, true),
+            ...(hasFtao ? [ftao] : []), star(r[9], !!wIn.postLeftOverride, true), star(r[10], !!wIn.postRightOverride, true)]);
         });
-        sections.push({ title: T('Wall schedule, ' + pl.levelName + ' (V = ' + f2(pl.storyShear_1E) + ' k 1.0E' + (pl.storyShear_1W ? ', ' + f2(pl.storyShear_1W) + ' k 1.0W' : '') + ')') + (anyManual ? ' — * = manual override' : ''),
-          table: { headers: WALL_SCHEDULE_HEADERS, rows: P(rows), colWidths: [0.07, 0.07, 0.11, 0.09, 0.08, 0.08, 0.08, 0.1, 0.1, 0.08, 0.08, 0.06] } });
+        // the story shear V is in the shear distribution title above
+        sections.push({ title: T(pl.levelName + ' — wall schedule, sheathing and forces') + (manualA ? ' — * = manual override' : ''),
+          table: R({ headers: WALL_SCHEDULE_PDF_A, rows: P(rowsA), colWidths: [0.12, 0.2, 0.14, 0.14, 0.15, 0.15, 0.1] }) });
+        sections.push({ title: T(pl.levelName + ' — wall schedule, hardware') + (manualB ? ' — * = manual override' : ''),
+          table: hasFtao
+            ? R({ headers: WALL_SCHEDULE_PDF_B_FTAO, rows: P(rowsB), colWidths: [0.12, 0.18, 0.18, 0.18, 0.17, 0.17] })
+            : R({ headers: WALL_SCHEDULE_PDF_B, rows: P(rowsB), colWidths: [0.14, 0.22, 0.22, 0.21, 0.21] }) });
       }
       const wsRows = wswhRows(ln);
       if (wsRows.length) {
-        sections.push({ title: T(famTitle(lineFamilies(ln))), table: { headers: WSWH_HEADERS, rows: wsRows, colWidths: [0.06, 0.07, 0.13, 0.12, 0.07, 0.1, 0.12, 0.06, 0.07, 0.2] } });
+        // 10 columns → panel and capacity tables
+        const fam = famTitle(lineFamilies(ln));
+        sections.push({ title: T(fam + ' — panels'), table: R({ headers: [WSWH_HEADERS[0], WSWH_HEADERS[1], WSWH_HEADERS[2], WSWH_HEADERS[3], 'H_{e} (in)', WSWH_HEADERS[9]],
+          rows: wsRows.map(r => [r[0], r[1], r[2], r[3], r[4], r[9]]), colWidths: [0.1, 0.1, 0.18, 0.22, 0.1, 0.3] }) });
+        sections.push({ title: T(fam + ' — capacity'), table: R({ headers: [WSWH_HEADERS[0], 'P E / W (lb)', 'V_{ASD} / V_{allow} (lb)', 'D/C', 'Δ 1.0E (in)'],
+          rows: wsRows.map(r => [r[0], r[5], r[6], r[7], r[8]]), colWidths: [0.14, 0.22, 0.3, 0.14, 0.2] }) });
         const stRows = wswhStackRows(ln);
-        if (stRows.length) sections.push({ title: T('WSWH two-story stack (base moment)'), table: { headers: WSWH_STACK_HEADERS, rows: stRows } });
+        if (stRows.length) sections.push({ title: T('WSWH two-story stack (base moment)'), table: R({ headers: WSWH_STACK_HEADERS, rows: stRows }) });
         sections.push({ title: T('Strong-Wall notes'), text: wswhNoteLines(ln).join('\n') });
       }
-      const mfRows = frameRows(ln);
+      const mfRows = frameRows(ln).map(r => r.map(subMarkup));
       if (mfRows.length) {
-        sections.push({ title: T('Moment frames — design deferred (forces for the frame designer)'), table: { headers: MF_HEADERS, rows: mfRows.map(r => r.map(subMarkup)), colWidths: [0.07, 0.1, 0.08, 0.09, 0.1, 0.11, 0.1, 0.1, 0.1, 0.15] } });
-        sections.push({ title: T('Moment frame note'), text: FRAME_NOTE });
+        // 10 columns → story shears and column forces
+        sections.push({ title: T('Moment frames — design deferred: story shear (forces for the frame designer)'),
+          table: R({ headers: MF_HEADERS.slice(0, 7).map(h => h.replace(/^V ASD /, 'V ').replace(/^V Ω_\{0\} ASD /, 'V ').replace('(k)', h.includes('ASD') ? (h.includes('Ω') ? '(kip, Ω₀ ASD)' : '(kip, ASD)') : '(kip)')), rows: mfRows.map(r => r.slice(0, 7)), colWidths: [0.09, 0.17, 0.1, 0.14, 0.15, 0.18, 0.17] }) });
+        sections.push({ title: T('Moment frames — column forces'),
+          table: R({ headers: ['Frame', 'Story', 'Col. L T / C (kip, ASD)', 'Col. R T / C (kip, ASD)', 'Col. L / R T / C (kip, Ω₀ ASD)'], rows: mfRows.map(r => [r[0], r[2], r[7], r[8], r[9]]), colWidths: [0.12, 0.12, 0.2, 0.2, 0.36] }) });
       }
       // 4. posts & beams
       const pb = postsBeamsRows(ln);
-      if (pb.length) sections.push({ title: T('Isolated posts and beam supports (ASD envelope, governing LC#)'), table: { headers: POSTS_BEAMS_HEADERS, rows: P(pb), colWidths: [0.16, 0.08, 0.06, 0.12, 0.12, 0.14, 0.14, 0.18] } });
+      if (pb.length) sections.push({ title: T('Isolated posts and beam supports (ASD envelope, governing LC#)'), table: R({ headers: POSTS_BEAMS_HEADERS, rows: P(pb), colWidths: [0.16, 0.08, 0.06, 0.12, 0.12, 0.14, 0.14, 0.18] }) });
       // perpendicular beams (user 2026-12-16): in the Summary too — the beam designer needs these loads
       if (ln.crossBeamTransfers && ln.crossBeamTransfers.length) {
-        sections.push({ title: T('Perpendicular beams — beam design deferred (loads that land on them; size the beam separately)'), table: { headers: XB_HEADERS, rows: crossBeamRows(ln).map(r => r.map(subMarkup)), colWidths: [0.13, 0.09, 0.06, 0.24, 0.11, 0.11, 0.14, 0.12] } });
+        sections.push({ title: T('Perpendicular beams — beam design deferred (loads that land on them; size the beam separately)'), table: R({ headers: XB_HEADERS, rows: crossBeamRows(ln).map(r => r.map(subMarkup)), colWidths: [0.13, 0.09, 0.06, 0.24, 0.11, 0.11, 0.14, 0.12] }) });
       }
       const audit = ln.loadPathAudit || { warnings: [], notes: [] };
       const nc = notCarriedSummary(audit.notes);
@@ -1395,55 +1466,106 @@ export const shearWallDesign = {
         .concat(nc ? [['Note', nc]] : [])
         .concat((audit.notes || []).filter(n => n.type !== 'gravity_unsupported').map(n => [(n.elementMark || 'Note') + (n.levelName ? ' (' + n.levelName + ')' : ''), n.message]));
       if (auditRows.length) sections.push({ title: T('Load path warnings and notes'), rows: auditRows });
-      // 5. distribution, 6. drift summary
-      sections.push(...distributionSections(ln, prefix));
-      const ds = driftSummaryRows(ln);
-      if (ds.length) sections.push({ title: T('Story drift — seismic'), table: { headers: DRIFT_SUMMARY_HEADERS, rows: P(ds), colWidths: [0.14, 0.07, 0.1, 0.08, 0.13, 0.08, 0.08, 0.1, 0.22] } });
+      // 6. drift summary (9 columns → 8: the drift sizing steps go to a note)
+      const ds = P(driftSummaryRows(ln));
+      if (ds.length) {
+        sections.push({ title: T('Story drift — seismic'), table: R({ headers: DRIFT_SUMMARY_PDF, rows: ds.map(r => [String(r[0]).replace(/ \(seismic\)$/, ''), ...r.slice(1, 8)]),
+          colWidths: [0.14, 0.11, 0.15, 0.11, 0.11, 0.11, 0.12, 0.15] }) });
+        sections.push(...notesSections(['δ_{x} = C_{d}·δ_{xe} / I_{e} (ASCE 7-22 §12.8.6); Δ_{a} = allowable story drift (Table 12.12-1).',
+          ...ds.filter(r => r[8] && r[8] !== '—').map(r => 'Drift sizing, ' + String(r[0]).replace(/ \(seismic\)$/, '') + ': ' + r[8])]));
+      }
       const wd = windDriftRows(ln);
-      if (wd.length) sections.push({ title: T('Story drift — wind, service level (h_{sx} / ' + ((ln.drift && ln.drift.windLimitDen) || 400) + ', report only)'), table: { headers: WIND_DRIFT_HEADERS, rows: P(wd), colWidths: [0.16, 0.08, 0.12, 0.17, 0.2, 0.12, 0.15] } });
-      if (ln.drift && ln.drift.missing) sections.push({ title: T('Drift note'), text: ln.drift.missing });
-      if ((ln.deflWarnings || []).length) sections.push({ title: T('Deflection warnings — T above the LRFD cap (Δa extrapolated)'), rows: ln.deflWarnings.map(wn => [wn.mark + (wn.levelName ? ' (' + wn.levelName + ')' : ''), '⚠ ' + wn.message]) });
-      // 7. elevation
+      if (wd.length) {
+        sections.push({ title: T('Story drift — wind, service level (h_{sx} / ' + ((ln.drift && ln.drift.windLimitDen) || 400) + ', report only)'), table: R({ headers: WIND_DRIFT_PDF, rows: P(wd).map(r => [...r.slice(0, 4), String(r[4]).replace(/ \(h\/\d+\)$/, ''), ...r.slice(5)]), colWidths: [0.16, 0.11, 0.17, 0.12, 0.18, 0.12, 0.14] }) });
+        sections.push(...notesSections(['δ_{w} = α_{s}·δ(1.0W); Δ_{allow} = h_{sx}·12 / n.']));
+      }
+      // (user 2026-12-17: no deflection warnings in the PDF — the tool still shows them)
+      // Detailed: the overturning summary stays on the portrait pages of the line (user 2026-12-17: fewer pages)
+      // 9 columns → the 1.0 loads and the ASD end forces
+      if (detailed) for (const pl of ln.perLevel) {
+        if (!pl.walls.length) continue;
+        const ot = overturningSummaryRows(pl);
+        sections.push({ title: T(pl.levelName + ' — overturning, 1.0 loads (incl. loads from above)'),
+          table: R({ headers: OT_SUMMARY_HEADERS.slice(0, 6), rows: ot.map(r => (r.cells || r).slice(0, 6)), colWidths: [0.14, 0.16, 0.2, 0.16, 0.17, 0.17] }) });
+        sections.push({ title: T(pl.levelName + ' — overturning, ASD governing end forces'),
+          table: R({ headers: [OT_SUMMARY_HEADERS[0], ...OT_SUMMARY_HEADERS.slice(6)], rows: ot.map(r => { const c = r.cells || r; return [c[0], ...c.slice(6)]; }), colWidths: [0.16, 0.26, 0.26, 0.32] }) });
+      }
+      // 7. elevation — the end-force view only (user 2026-12-17: the hardware view stays on screen; its nailing,
+      // HD / strap, post and WSWH anchor values are in the schedules above). The note goes before it, on the portrait page.
       if (inLine.id) {
+        sections.push({ title: T('Elevation note'), text: sentenceLines('P = this element only; Σ = including the loads from the elements above. T = uplift (tension), C = compression, ASD level (kip). The governing LC# of each value is in the Forces tab / Detailed report.') });
         sections.push(...elevationSections(inputs, inLine, ln, 'forces', T('Elevation — end forces, ASD envelope (largest T and C over LC1–LC' + asdLcCount(inputs) + ' at each end)')));
-        sections.push({ title: T('Elevation note'), landscape: true, text: 'P = this element only; Σ = including the loads from the elements above. T = uplift (tension), C = compression, ASD level (k). The governing LC# of each value is in the Forces tab / Detailed report.' });
-        sections.push(...elevationSections(inputs, inLine, ln, 'hardware', T('Elevation — hardware (nailing, HD / strap and posts with D/C; no forces)')));
       }
       if (!detailed) continue;
 
       // === Detailed: the calcs of this line ===
-      for (const pl of ln.perLevel) {
-        if (!pl.walls.length) continue;
-        sections.push({ title: T('Overturning, ' + pl.levelName + ' (loads used for the end forces, ASD governing incl. loads from above)'), pageBreakBefore: pl === ln.perLevel.find(x => x.walls.length),
-          table: { headers: OT_SUMMARY_HEADERS, rows: overturningSummaryRows(pl), colWidths: [0.08, 0.1, 0.11, 0.1, 0.1, 0.1, 0.11, 0.11, 0.19] } });
-      }
-      // each wall's calc sheet = the tool's calc sheet (wallSheetBlocks), starting on a new page
+      // each wall's calc sheet = the tool's calc sheet (wallSheetBlocks), starting on a new page (keeps the line name)
       const sheetDefs = { inputs, line: inLine };
-      for (const pl of ln.perLevel) for (const w of pl.walls) sections.push(...wallSheetPdfSections(w, pl, dir, ln, sheetDefs, T));
+      for (const pl of ln.perLevel) for (const w of pl.walls) sections.push(...wallSheetPdfSections(w, pl, dir, ln, sheetDefs, TL));
       const dc = driftCalcRows(ln);
-      if (dc.length) sections.push({ title: T('Drift calc — numbers substituted'), table: { headers: DRIFT_CALC_HEADERS, rows: dc.map(r => (r.cells || r).map(subMarkup)) } });
+      if (dc.length) sections.push({ title: TL('Drift calc — numbers substituted'), table: R({ headers: DRIFT_CALC_HEADERS, rows: dc.map(r => (r.cells || r).map(subMarkup)) }) });
       const wdRows = wallDeflectionRows(ln);
-      if (wdRows.length) sections.push({ title: T('Wall deflection (SDPWS Eq. 4.3-1)'), table: { headers: WALL_DEFL_HEADERS, rows: wdRows, colWidths: [0.08, 0.26, 0.07, 0.07, 0.1, 0.1, 0.1, 0.1, 0.08] } });
+      if (wdRows.length) sections.push({ title: T('Wall deflection (SDPWS Eq. 4.3-1)'), table: R({ headers: ['Wall', 'Case', 'v (plf)', 'G_{a} (k/in)', '8vh³/EAb', 'vh/1000G_{a}', 'Δ_{a} (in)', 'hΔ_{a}/b', 'δ (in)'], rows: wdRows, colWidths: [0.1, 0.12, 0.1, 0.11, 0.12, 0.13, 0.1, 0.11, 0.11] }) });
       const fr = forcesRows(ln, 'governing');
-      if (fr.length) sections.push({ title: T('End forces — ASD envelope with the governing LC#'), table: { headers: FORCES_HEADERS, rows: P(fr), colWidths: [0.12, 0.1, 0.1, 0.16, 0.16, 0.12, 0.12, 0.12] } });
+      if (fr.length) sections.push({ title: T('End forces — ASD envelope with the governing LC#'), table: R({ headers: FORCES_HEADERS, rows: P(fr), colWidths: [0.12, 0.1, 0.1, 0.16, 0.16, 0.12, 0.12, 0.12] }) });
       if (ln.wallDeliveries && ln.wallDeliveries.some(d => d.receiver.type !== 'foundation')) {
-        sections.push({ title: T('Wall ends that land on a wall, post or beam'), table: { headers: WALL_END_HEADERS, rows: wallEndRows(ln), colWidths: [0.1, 0.14, 0.08, 0.12, 0.12, 0.3] } });
+        sections.push({ title: T('Wall ends that land on a wall, post or beam'), table: R({ headers: WALL_END_HEADERS, rows: wallEndRows(ln), colWidths: [0.1, 0.14, 0.08, 0.12, 0.12, 0.44] }) });
       }
       if (ln.beamTransfers && ln.beamTransfers.length) {
-        sections.push({ title: T('Transfer beams — beam design deferred (reactions only; size the beam separately)'), table: { headers: BEAM_HEADERS, rows: beamSupportRows(ln), colWidths: [0.07, 0.08, 0.06, 0.08, 0.07, 0.08, 0.08, 0.14, 0.2] } });
+        // 9 columns → 8: reaction T / C in one column
+        sections.push({ title: T('Transfer beams — beam design deferred (reactions only; size the beam separately)'), table: R({ headers: ['Beam', 'Level', 'Span (ft)', 'Support (ft)', 'Type', 'R T / C (kip, ASD)', 'HD/Strap', 'Goes to'],
+          rows: beamSupportRows(ln).map(r => [...r.slice(0, 5), r[5] === '—' && r[6] === '—' ? '—' : r[5] + ' / ' + r[6], r[7], r[8]]), colWidths: [0.09, 0.09, 0.08, 0.1, 0.08, 0.14, 0.17, 0.25] }) });
         const bl = beamLoadRows(ln);
-        if (bl.length) sections.push({ title: T('Loads on transfer beams'), table: { headers: BEAM_LOAD_HEADERS, rows: bl, colWidths: [0.08, 0.08, 0.5, 0.18, 0.16] } });
+        if (bl.length) sections.push({ title: T('Loads on transfer beams'), table: R({ headers: BEAM_LOAD_HEADERS, rows: bl, colWidths: [0.08, 0.08, 0.5, 0.18, 0.16] }) });
       }
       const checks = ln.checks || [];
-      if (checks.length) sections.push({ title: T('Equilibrium checks G1–G12'), table: { headers: ['ID', 'Check', 'Result', 'Status'], colWidths: [0.07, 0.43, 0.35, 0.15],
-        rows: checks.map(c => [c.id, c.title, checkSummaryText(c), c.status === 'fail' ? { t: 'NG', color: DC_RGB.fail } : c.status === 'pass' ? { t: 'OK', color: DC_RGB.pass } : String(c.status || '').toUpperCase()]) } });
+      if (checks.length) sections.push({ title: T('Equilibrium checks G1–G12'), table: R({ headers: ['ID', 'Check', 'Result', 'Status'], colWidths: [0.07, 0.43, 0.35, 0.15],
+        rows: checks.map(c => [c.id, c.title, checkSummaryText(c), c.status === 'fail' ? status('NG') : c.status === 'pass' ? status('OK') : String(c.status || '').toUpperCase()]) }) });
     }
     // Appendix (Detailed): the hardware and material data this design uses, with sources (user 2026-10-27)
     if (detailed) sections.push(...hardwareAppendixSections(inputs, outputs));
-    return sections;
+    return pdfKipUnits(sections);
   },
 };
 
+// === PDF-only helpers (user 2026-12-17: SWD PDF too congested) ===
+// PDF wall schedule: sheathing and forces / hardware (the tool keeps the one WALL_SCHEDULE_HEADERS table)
+const WALL_SCHEDULE_PDF_A = ['Mark', 'Nailing (cap)', 'Governed by', 'v (plf, ASD) (D/C)', 'T_{L} / T_{R} (kip, ASD)', 'C_{L} / C_{R} (kip, ASD)', 'Status'];
+const WALL_SCHEDULE_PDF_B = ['Mark', 'HD/Strap L (D/C)', 'HD/Strap R (D/C)', 'Post L (D/C)', 'Post R (D/C)'];
+const WALL_SCHEDULE_PDF_B_FTAO = ['Mark', 'HD/Strap L (D/C)', 'HD/Strap R (D/C)', 'FTAO strap (D/C)', 'Post L (D/C)', 'Post R (D/C)'];
+const DRIFT_SUMMARY_PDF = ['Level', 'h_{sx} (ft)', 'Governing wall', 'δ_{xe} (in)', 'δ_{x} (in)', 'Δ_{a} (in)', 'δ_{x} / Δ_{a}', 'Status'];
+const WIND_DRIFT_PDF = ['Level', 'h_{sx} (ft)', 'Governing wall', 'δ_{w} (in)', 'Δ_{allow} (in)', 'δ_{w} / Δ_{allow}', 'Status'];
+// Forces in kip (guide §3): the shared screen headers write "(k)" — the PDF writes "kip" and the force level.
+// Calc sheet cells stay as on screen (the calc sheet test: PDF cells = tool cells); their headers and titles follow.
+const PDF_KIP_HEADERS = {
+  'ΣT (k) — LC': 'ΣT (kip, ASD) — LC', 'ΣC (k) — LC': 'ΣC (kip, ASD) — LC', 'ΣT (k)': 'ΣT (kip, ASD)', 'ΣC (k)': 'ΣC (kip, ASD)',
+  'T (k)': 'T (kip, ASD)', 'C (k)': 'C (kip, ASD)', 'Cap (k)': 'Cap (kip, ASD)', 'T (k) — LC': 'T (kip, ASD) — LC', 'C (k) — LC': 'C (kip, ASD) — LC',
+  'D / L / Lr (k)': 'D / L / Lr (kip, unfactored)', 'ASD T / C (k)': 'T / C (kip, ASD)',
+  'V 1.0E / W (k)': 'V (kip, 1.0E / 1.0W)', 'OTM 1.0 = V·h (k·ft)': 'OTM = V·h (kip·ft, 1.0E / 1.0W)',
+  'R_D L / R (k)': 'R_{D} L / R (kip, unfactored)', 'R_L L / R (k)': 'R_{L} L / R (kip, unfactored)', 'R_Lr L / R (k)': 'R_{Lr} L / R (kip, unfactored)',
+  'ASD T L / R (k)': 'T L / R (kip, ASD)', 'ASD C L / R (k)': 'C L / R (kip, ASD)', 'Ω_{0} ASD T / C (k)': 'T / C (kip, Ω₀ ASD)', 'LRFD T / C (k)': 'T / C (kip, LRFD)',
+};
+const kipHead = (h) => (typeof h !== 'string' ? h : PDF_KIP_HEADERS[h] || h.replace(/\(k\)/g, '(kip)').replace(/\(k,/g, '(kip,').replace(/\bk·ft\b/g, 'kip·ft').replace(/\(k\/in\)/g, '(kip/in)'));
+const kipText = (t) => String(t).replace(/(\d) k(?=$|[\s,;)\/])/g, '$1 kip').replace(/(\d) k·ft\b/g, '$1 kip·ft');
+const kipCell = (c) => (typeof c === 'string' ? kipText(c) : c && typeof c === 'object' && typeof c.t === 'string' ? { ...c, t: kipText(c.t) } : c);
+function pdfKipUnits(sections) {
+  return sections.map(x => {
+    const y = { ...x };
+    if (typeof y.title === 'string') y.title = kipText(kipHead(y.title));
+    if (y.table) y.table = { ...y.table, headers: (y.table.headers || []).map(kipHead), ...(y.sheetOf ? {} : { rows: y.table.rows.map(r => (r.cells ? { ...r, cells: r.cells.map(kipCell) } : r.map(kipCell))) }) };
+    if (y.rows && !y.sheetOf) y.rows = y.rows.map(r => r.map(kipCell));
+    if (typeof y.text === 'string' && !y.sheetOf) y.text = kipText(y.text);
+    return y;
+  });
+}
+// Numbered notes under a table (one per line)
+function notesSections(lines, title = 'Notes') {
+  return lines.length ? [{ title, text: lines.map((l, i) => (i + 1) + '. ' + l).join('\n') }] : [];
+}
+// Prose → one sentence per line
+function sentenceLines(text) {
+  return String(text || '').split(/(?<=[.)])\s+(?=[A-ZΣΩρδΔ])/).join('\n');
+}
 // Calc-sheet text writes variables as V_E, R_D, OTM_E, h_sx, δxe: give them subscript markup for the PDF
 // (only a letter / Greek symbol followed by _ and letters or digits; wall marks keep their text)
 function subMarkup(c) {
@@ -1492,7 +1614,17 @@ function lineDefinitionRows(inputs, dir, line) {
   ];
 }
 // Walls as entered (PDF line section)
-export const WALL_DEF_HEADERS = ['Mark', 'Level', 'Type', 'x (ft)', 'L (ft)', 'h (ft)', 'h/b', 'Wall DL', 'Openings / manual overrides'];
+// (user 2026-12-17: wall length with 2 decimals; opening locations; no manual overrides — the schedule marks them *)
+// Cross grids of a wall from x0 to x1 (ft from the line start): "2–4" spanned, "at 3" on one grid, "2–3" between two
+function wallGridLabel(cross, x0, x1) {
+  const tol = 0.01, on = cross.filter(c => c.x >= x0 - tol && c.x <= x1 + tol);
+  const pair = (a, b) => (compareNames(a, b) <= 0 ? a + '–' + b : b + '–' + a); // "3–4", whichever way the line runs
+  if (on.length >= 2) return pair(on[0].name, on[on.length - 1].name);
+  if (on.length === 1) return 'at ' + on[0].name;
+  const before = cross.filter(c => c.x < x0).pop(), after = cross.find(c => c.x > x1);
+  return before && after ? pair(before.name, after.name) : before ? 'past ' + before.name : after ? 'before ' + after.name : '—';
+}
+export const WALL_DEF_HEADERS = ['Mark', 'Level', 'Type', 'x (ft)', 'Length (ft)', 'h (ft)', 'h/b', 'Wall DL', 'Openings (from the wall\'s left end, ft)'];
 function wallDefinitionTableRows(inputs, line) {
   const lvlOf = (id) => lineLevels(inputs.levels || [], line).find(l => l.id === id) || {};
   const dlOf = (id) => (inputs.wallDLTypes || []).find(t => t.id === id);
@@ -1500,13 +1632,9 @@ function wallDefinitionTableRows(inputs, line) {
     const lv = lvlOf(w.levelId), h = parseFloat(lv.floorToFloor) || 0, L = parseFloat(w.length) || 0;
     const type = w.systemType === 'wswh' ? 'WSWH' : w.systemType === 'sswh' ? 'SSWH' : (w.method === 'ftao' ? 'FTAO' : 'Segmented');
     const dl = dlOf(w.wallDLTypeId || w.dlTypeId);
-    const notes = [];
-    if ((w.openings || []).length) notes.push(w.openings.length + ' opening' + (w.openings.length !== 1 ? 's' : ''));
-    if (w.nailingPattern) notes.push('nailing ' + ((NAILING_TABLE.find(n => n.id === w.nailingPattern) || {}).label || w.nailingPattern));
-    if (w.anchorageLeftOverride || w.anchorageRightOverride) notes.push('HD/strap ' + (w.anchorageLeftOverride || 'auto') + ' / ' + (w.anchorageRightOverride || 'auto'));
-    if (w.postLeftOverride || w.postRightOverride) notes.push('post ' + (w.postLeftOverride || 'auto') + ' / ' + (w.postRightOverride || 'auto'));
-    return [w.mark || '?', lv.name || '?', type, String(parseFloat(w.position) || 0), String(L), String(h), L > 0 ? (h / L).toFixed(2) : '—',
-      dl ? (dl.name || '') + ' ' + dl.psf + ' psf' : '—', notes.join('; ') || '—'];
+    const ops = w.method !== 'ftao' || w.systemType === 'wswh' || w.systemType === 'sswh' ? [] : sortedOpenings(w).map((o, j) => 'O' + (j + 1) + ' at ' + o.offset.toFixed(2) + ', ' + o.width.toFixed(2) + ' wide, sill ' + o.sill.toFixed(2) + ' / head ' + o.head.toFixed(2));
+    return [w.mark || '?', lv.name || '?', type, String(parseFloat(w.position) || 0), L.toFixed(2), String(h), L > 0 ? (h / L).toFixed(2) : '—',
+      dl ? (dl.name || '') + ' ' + dl.psf + ' psf' : '—', ops.join('; ') || '—'];
   });
 }
 // Support posts and beams as entered (PDF line section)
@@ -1842,19 +1970,67 @@ function lineTabDistribution(ln, state = {}) {
   if (!any) box.appendChild(emptyNote('No story shear in this line.'));
   return box;
 }
-// PDF sections of the distribution tables of a line
-function distributionSections(ln, prefix) {
-  const out = [{ title: prefix + ' — Shear distribution', text: distributionIntro(ln) }];
+// PDF sections of the distribution tables of a line (user 2026-12-17): ONE table per level under one header, a row
+// per wall with V_E and V_W side by side. The share % prints once when every wall's E and W shares agree (0.1 %),
+// otherwise as Share E / Share W. The deflection method's Eq. 4.3-1 substitution goes to numbered notes under it.
+function distributionSections(ln) {
+  const out = [{ title: 'Shear distribution', text: sentenceLines(distributionIntro(ln)) }];
   const defl = ln.distribution && ln.distribution.method === 'deflection';
+  const lts = loadTypesOf(ln);
+  const bold = (c) => ({ t: String(c == null ? '' : c), bold: true });
+  const pct = (c) => String(c == null ? '' : c).replace(/%$/, '');
+  const both = (a, b) => (a === b ? a : a + ' / ' + b);
+  // "6" o.c.: 312 plf" and "6" o.c.: 437 plf" → "6" o.c.: 312 / 437 plf"
+  const basisEW = (a, b) => {
+    if (a === b) return a;
+    const ma = /^(.*): (\d+) plf$/.exec(a), mb = /^(.*): (\d+) plf$/.exec(b);
+    return ma && mb && ma[1] === mb[1] ? ma[1] + ': ' + ma[2] + ' / ' + mb[2] + ' plf' : a + ' / ' + b;
+  };
   for (const pl of ln.perLevel) {
-    if (!pl.walls.length) continue;
-    for (const lt of loadTypesOf(ln)) {
-      const rows = (defl ? deflectionDistRows(pl, lt, ln.distribution) : capacityDistRows(pl, lt)).map(r => r.cells || r);
-      out.push({ title: prefix + ' — ' + pl.levelName + ', ' + LT_NAME[lt] + ', V = ' + f2(lt === 'E' ? pl.storyShear_1E : pl.storyShear_1W) + ' k',
-        table: { headers: defl ? deflDistHeaders(lt) : capDistHeaders(lt), rows, colWidths: defl ? [0.07, 0.11, 0.46, 0.12, 0.12, 0.12] : [0.07, 0.11, 0.07, 0.37, 0.13, 0.13, 0.12] } });
-      const rem = defl ? remedyRows(pl, lt, ln.distribution) : [];
-      if (rem.length) out.push({ title: prefix + ' — ' + pl.levelName + ', ' + LT_NAME[lt] + ' — holdown check of the zero-share wall (estimate)', table: { headers: REMEDY_HEADERS, rows: rem } });
+    if (!pl.walls.length || !lts.length) continue;
+    const Vof = (lt) => (lt === 'E' ? pl.storyShear_1E : pl.storyShear_1W);
+    const by = {}, notes = [], rem = [];
+    for (const lt of lts) {
+      by[lt] = (defl ? deflectionDistRows(pl, lt, ln.distribution) : capacityDistRows(pl, lt)).map(r => r.cells || r);
+      if (defl) {
+        by[lt].slice(0, -1).forEach(c => notes.push(c[0] + ', 1.0' + lt + ': ' + c[2]));
+        const lvl = ((ln.distribution.levels) || []).find(l => l.levelId === pl.levelId && l.loadType === lt);
+        by[lt].delta = lvl ? f3(lvl.delta) : '—';
+        if (lvl && lvl.free) notes.push('1.0' + lt + ': free split (shares without the V ≥ 0 limit, not used for design): δ = ' + f3(lvl.free.delta) + ' in');
+        rem.push(...remedyRows(pl, lt, ln.distribution).map(r => ['1.0' + lt, ...r]));
+      }
     }
+    const shareCol = defl ? 4 : 5, vCol = defl ? 5 : 6;
+    const n = by[lts[0]].length;
+    const sameShare = lts.length < 2 || by.E.every((c, i) => pct(c[shareCol]) === pct(by.W[i][shareCol]));
+    const shareHeads = sameShare ? ['Share (%)'] : lts.map(lt => 'Share ' + lt + ' (%)');
+    const vHeads = lts.map(lt => 'V_{' + lt + '} (kip, ' + LEVEL[lt] + ')');
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      const last = i === n - 1, c0 = by[lts[0]][i];
+      const shares = sameShare ? [pct(c0[shareCol])] : lts.map(lt => pct(by[lt][i][shareCol]));
+      const vs = lts.map(lt => by[lt][i][vCol]);
+      let r;
+      if (defl) r = [c0[0], last ? '' : c0[1], ...lts.map(lt => (last ? 'δ* = ' + by[lt].delta : by[lt][i][3])), ...shares, ...vs];
+      else {
+        const basis = last ? '' : lts.length < 2 ? c0[3] : basisEW(by.E[i][3], by.W[i][3]);
+        const w = lts.map(lt => by[lt][i][4]).reduce((a, b) => both(a, b));
+        // Type drops when the shares need two columns (it is in the wall definition table)
+        r = [c0[0], ...(sameShare ? [last ? '' : c0[1]] : []), last ? '' : c0[2], basis, lts.length < 2 ? w : by.E[i][4] + ' / ' + by.W[i][4], ...shares, ...vs];
+      }
+      rows.push(last ? r.map(bold) : r);
+    }
+    const ew = lts.length < 2 ? '' : ', E / W';
+    const headers = defl
+      ? ['Wall', 'Type', ...lts.map(lt => 'δ_{' + lt + '} at share (in)'), ...shareHeads, ...vHeads]
+      : ['Wall', ...(sameShare ? ['Type'] : []), 'L (ft)', 'Capacity basis (ASD)' + ew, 'w = cap × L (lb)' + ew, ...shareHeads, ...vHeads];
+    // fixed text columns, the rest shared by the number columns
+    const lead = defl ? [0.12, 0.18] : sameShare ? [0.1, 0.12, 0.08, 0.26, 0.15] : [0.1, 0.08, 0.3, 0.16];
+    const nNum = headers.length - lead.length, left = 1 - lead.reduce((x, y) => x + y, 0);
+    out.push({ title: pl.levelName + ' — shear distribution (V = ' + lts.map(lt => fmt.kip(Vof(lt)) + ' kip ' + LEVEL[lt]).join(', ') + ')',
+      table: { headers, rows, colWidths: [...lead, ...Array(nNum).fill(+(left / nNum).toFixed(3))], roomy: true } });
+    if (defl) out.push(...notesSections(notes, 'δ at share — SDPWS Eq. 4.3-1, 1.0 level (end forces own + from above)'));
+    if (rem.length) out.push({ title: pl.levelName + ' — holdown check of the zero-share wall (estimate)', table: { headers: ['Case', ...REMEDY_HEADERS], rows: rem, roomy: true } });
   }
   return out;
 }
@@ -2391,19 +2567,26 @@ function renderWallSheet(w, pl, dirOut, ln, defs, state = {}) {
   return box;
 }
 
+// Calc sheet marks "← used" / "← governs (used for drift)" print as words in bold (guide §5: no arrows)
+function govMark(c) {
+  const t = c && typeof c === 'object' ? c.t : c;
+  if (typeof t !== 'string' || !/ ← (used|governs)/.test(t)) return c;
+  const g = { t: t.replace(' ← governs (used for drift)', ' (governs, used for drift)').replace(/ ← used\b/, ' (governs)'), bold: true };
+  return c && typeof c === 'object' ? { ...c, ...g } : g;
+}
 // PDF output of the same calc sheet: headings + sub-headings become section titles, collapsed parts are printed open
 function wallSheetPdfSections(w, pl, dirOut, ln, defs, T) {
   const out = [];
   let pending = [];
   const title = () => { const t = pending.join(' — '); pending = []; return t; };
-  const cells = (r) => (r && r.cells ? r.cells : r).map(c => pdfCell(subCell(c)));
+  const cells = (r) => (r && r.cells ? r.cells : r).map(c => govMark(pdfCell(subCell(c))));
   const emit = (b) => {
     if (b.k === 'title') { out.push({ title: T(b.text.replace('Calc sheet — ', 'Calc sheet ')), pageBreakBefore: true, text: '' }); return; }
     if (b.k === 'head') { pending = [b.text]; return; }
     if (b.k === 'sub') { pending = pending.length ? [pending[0], b.text] : [b.text]; return; }
     if (b.k === 'note') { out.push({ title: title(), text: subMarkup(b.text) }); return; }
     if (b.k === 'link') { out.push({ title: title(), text: subMarkup(b.pdfText || b.text) }); return; }
-    if (b.k === 'kv') { out.push({ title: title(), rows: b.rows.map(r => { const c = r.cells || r; return [subMarkup(String(c[0])), pdfCell(subCell(c[1]))]; }) }); return; } // a row may be { cells, style }
+    if (b.k === 'kv') { out.push({ title: title(), rows: b.rows.map(r => { const c = r.cells || r; return [subMarkup(String(c[0])), govMark(pdfCell(subCell(c[1])))]; }) }); return; } // a row may be { cells, style }
     if (b.k === 'table') {
       out.push({ title: title(), table: { headers: b.headers, rows: b.rows.map(r => {
         const cs = cells(r);

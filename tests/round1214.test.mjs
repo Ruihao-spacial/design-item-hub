@@ -54,7 +54,10 @@ test('3) Ω₀ mark: on posts with postGoverns = Ω₀ ASD (hardware view + lege
     const forces = renderElevationForPdf(clone(ln), inputs.levels, inputs.wallDLTypes, lo, 500, 'forces').outerHTML;
     assert.equal(/Ω₀/.test(hw), omegaPosts > 0, ln.name + ': hardware view');
     assert.equal(/post designed for the Ω₀ ASD combination/.test(hw), omegaPosts > 0, ln.name + ': legend');
-    assert.ok(!/post designed for the Ω₀/.test(forces) && !/\(\d\)2x\d[^<]*Ω₀/.test(forces), ln.name + ': forces view has no post sizes');
+    // user 2026-12-17: the printed end-force view (the only one printed) marks Ω₀ posts next to their name and says in
+    // the legend that the forces shown are ASD; it still shows no post sizes
+    assert.equal(/post designed for the Ω₀ ASD load — larger than the ASD forces shown/.test(forces), omegaPosts > 0, ln.name + ': forces legend');
+    assert.ok(!/\(\d\)2x\d[^<]*Ω₀/.test(forces), ln.name + ': forces view has no post sizes');
     // transfer beams: the legend says their design is deferred (both views)
     const beams = (lo.beamTransfers || []).length > 0;
     assert.equal(/beam design deferred/.test(hw) && /beam design deferred/.test(forces), beams, ln.name + ': beam note');
@@ -90,7 +93,7 @@ test('2) a line height override = that line calculated with that story height; o
   assert.ok(!validateEngineeringInputs('shear_wall_design', withOverride).some(e => /wall height/.test(e)));
   // PDF: the line definition names the override; the elevation band shows the line's height; other lines' rows as before
   const secs = shearWallDesign.pdfSections(clone(withOverride));
-  const defs = secs.filter(s => /Line definition/.test(s.title || ''));
+  const defs = secs.filter(s => s.title === 'Line summary'); // user 2026-12-17: the line definition is in the summary
   assert.ok(defs[0].rows.some(r => /^Wall height/.test(r[0]) && r[1].startsWith(h + ' ft')), JSON.stringify(defs[0].rows));
   assert.ok(!defs[1].rows.some(r => /^Wall height/.test(r[0])));
   const elev = secs.find(s => s.elevation).elevation.renderFn().outerHTML;
@@ -122,9 +125,9 @@ test('2) the line tab: each box shows the height in use (story height by default
   // PDF: warning section only on the changed line
   const w = clone(inputs); w.directions[0].lines[0].wallHeights = { [lv.id]: '8.5' };
   const secs = shearWallDesign.pdfSections(w);
-  const hs = secs.filter(x => /Wall height set for this line/.test(x.title || ''));
+  const hs = secs.filter(x => x.title === 'Notes' && /Wall height set for this line/.test(x.text || '')); // the line's notes list
   assert.equal(hs.length, 1);
-  assert.ok(typeof hs[0].rows[0][1] === 'string' && hs[0].rows[0][1].startsWith('ⓘ'), 'plain text (no warning colour)');
+  assert.ok(typeof hs[0].text === 'string', 'plain text (no warning colour)');
 });
 
 // --- Item 1: DA load from an adjacent diaphragm (inputs.adjacentLoads): kips as a line load on a grid between grids ---
@@ -215,9 +218,9 @@ test('1) Setup: one button per load kind, direction in the row, kips → klf; pl
   assert.match(html, /data-adjload="AL1"/);
   assert.match(html, /AL1 0\.02 klf/);
   const sum = diaphragmAnalysis.pdfSections({ ...daBase({}), pdfReport: 'summary' });
-  assert.ok(sum[0].rows.some(r => r[0] === 'Loads from an adjacent diaphragm' && /AL1: 1\.00 k seismic along y on grid C, line load 0\.020 klf full depth \(0–50\)/.test(r[1]) && /never × Ω₀/.test(r[1])), JSON.stringify(sum[0].rows));
-  assert.ok(diaphragmAnalysis.pdfSections({ ...daBase({}), pdfReport: 'detailed' }).some(s => /^Loads from an adjacent diaphragm —/.test(s.title || '')));
-  assert.ok(!diaphragmAnalysis.pdfSections({ ...daBase(), pdfReport: 'summary' })[0].rows.some(r => /adjacent/.test(r[0])));
+  assert.ok(sum[0].table.rows.some(r => r[0] === 'Adjacent load AL1' && r[2] === 'kip' && /^1\.00 \(seismic along y, grid C, 0\.020 klf full depth \(0–50\)[;)]/.test(r[1]) && /never × Ω_\{0\}/.test(r[1])), JSON.stringify(sum[0].table.rows));
+  assert.ok(diaphragmAnalysis.pdfSections({ ...daBase({}), pdfReport: 'detailed' }).some(s => /^Loads from an adjacent diaphragm$/.test(s.title || '')));
+  assert.ok(!diaphragmAnalysis.pdfSections({ ...daBase(), pdfReport: 'summary' })[0].table.rows.some(r => /Adjacent/.test(r[0])));
 });
 
 test('1) Setup: grid pickers name grids off the plan / outside the outline on the chosen grid; this list\'s problems are shown under its title', () => {

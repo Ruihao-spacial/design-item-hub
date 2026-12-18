@@ -1,7 +1,7 @@
 import { el, clearEl, formatDateTime, showToast } from '../utils.js';
 import { saveItem, getItem } from '../db.js';
 import { getModule } from '../modules/registry.js';
-import { exportItemPdf } from '../pdf.js';
+import { exportItemPdf, brandPref } from '../pdf.js';
 import { validateEngineeringInputs } from '../validation.js';
 import { currentOutputs, linkChanges, linkProblems, applyLinkUpdates, withResultsCache } from '../results.js';
 import { refIdOf } from '../linkResolve.js';
@@ -105,6 +105,10 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
     o.options.forEach(([v, label]) => sel.appendChild(el('option', { value: v, selected: v === pdfChoice }, label)));
     pdfToolbar.appendChild(el('label', { style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', display: 'flex', alignItems: 'center', gap: '0.35rem' } }, o.label, sel));
   }
+  // "Spacial brand" tick (user 2026-12-17): branded page style for this export; remembered in this browser
+  const brandBox = el('input', { type: 'checkbox', checked: brandPref.get(), 'data-pdfbrand': '1', onChange(e) { brandPref.set(e.target.checked); } });
+  pdfToolbar.appendChild(el('label', { title: 'Print with the Spacial brand style (Inter font, brand colours, company name)',
+    style: { fontSize: '0.8rem', color: 'var(--ink-secondary)', display: 'flex', alignItems: 'center', gap: '0.3rem', cursor: 'pointer' } }, brandBox, 'Spacial brand'));
   pdfToolbar.appendChild(el('button', { className: 'btn btn-sm btn-primary', type: 'button', disabled: isNew,
     title: isNew ? 'Save the calculation first' : 'Export this calculation as a PDF', onClick: () => exportPdf() }, 'Export PDF'));
   container.appendChild(pdfToolbar);
@@ -248,7 +252,7 @@ export async function renderItemForm(container, state, { moduleId, itemId, onBac
     if (!item) return;
     try {
       const forExport = mod.pdfOptions && pdfChoice ? { ...item, inputs: { ...(item.inputs || {}), [mod.pdfOptions.key]: pdfChoice } } : item;
-      await exportItemPdf(p, forExport, mod, { items: state.items || [] });
+      await exportItemPdf(p, forExport, mod, { items: state.items || [], brand: brandBox.checked });
     } catch (error) {
       console.error('Failed to export PDF:', error);
       showToast('PDF export failed.', 'error');
